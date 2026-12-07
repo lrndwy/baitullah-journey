@@ -24,9 +24,10 @@ docker compose -f docker/docker-compose.yml up --build
 | Health   | http://localhost:3000/health   |
 | Ready    | http://localhost:3000/ready    |
 
-Sign in at `/login` with email and password. Set `BOOTSTRAP_ADMIN_EMAIL` +
-`BOOTSTRAP_ADMIN_PASSWORD` to seed a default administrator on first boot
-(existing users are never overwritten).
+Sign in at `/uhuyorangsenang` with email and password; a six-digit code is then
+emailed to the account (with no `SMTP_URL` the code is printed in the API log).
+Set `BOOTSTRAP_ADMIN_EMAIL` + `BOOTSTRAP_ADMIN_PASSWORD` to seed a default
+administrator on first boot (existing users are never overwritten).
 
 Public catalogue, content, and inquiry forms are driven by the `packages`,
 `content`, and `inquiries` modules. In development an empty database is seeded
@@ -51,7 +52,8 @@ pnpm dev                      # turbo: watches core, contracts, api and web
 | RBAC                   | `apps/api/src/modules/rbac` + kernel guards in `platform/security`     |
 | Email + password       | same module — plus reset-by-code (`docs/AUTH.md`)                      |
 | Password policy        | `packages/contracts/src/password.ts` — strength, lockout, rotation (`docs/PASSWORD-POLICY.md`) |
-| Audit log              | Recorder in `platform/audit`, viewer in `modules/audit`                |
+| Encrypted DB connection | `packages/core/src/db/tls.ts` + `docker/postgres/pg_hba.tls.conf` (`docs/DATABASE-TLS.md`) |
+| Audit log              | Recorder in `platform/audit`, viewer in `modules/audit`, DBMS statement logging (`docs/DATABASE-AUDIT.md`) |
 | High-traffic readiness | Stateless API, pooled Postgres, Redis rate limiting, keyset pagination |
 | Heavy CRUD             | `modules/users` — the reference implementation                         |
 | User profiles          | `modules/profile` — self-service, with photo upload                    |
@@ -69,6 +71,8 @@ pnpm dev                      # turbo: watches core, contracts, api and web
 |---|---|
 | [`docs/AUTH.md`](docs/AUTH.md) | authentication vs authorization, the flows, the three credential types |
 | [`docs/PASSWORD-POLICY.md`](docs/PASSWORD-POLICY.md) | strength levels, account lockout, password rotation, and the database-side equivalents |
+| [`docs/DATABASE-TLS.md`](docs/DATABASE-TLS.md) | encrypting the Postgres connection: certificates, `pg_hba.conf`, client verification, rotation |
+| [`docs/DATABASE-AUDIT.md`](docs/DATABASE-AUDIT.md) | audit trail and database logging: statement/connection logging, log format, suspicious-statement detection, the application trail |
 | [`docs/STORAGE-AND-BACKUP.md`](docs/STORAGE-AND-BACKUP.md) | S3-compatible storage, presigned transfers, backup semantics |
 | [`docs/BRANDING.md`](docs/BRANDING.md) | the upload handshake, avatars, site branding, uploading a backup |
 | [`docs/DEPLOY-DOKPLOY.md`](docs/DEPLOY-DOKPLOY.md) | deploying the published images: registry credentials, per-service environment, domains, first sign-in |
@@ -204,11 +208,11 @@ packages/core            # kernel library: config, logger, db, cache, contracts
 packages/contracts       # Zod schemas + types shared by API and web
 
 apps/web/src/
-├── app/                 # Next.js App Router: landing, /login, /auth/callback
+├── app/                 # Next.js App Router: landing, /uhuyorangsenang, /auth/callback
 │   ├── (shell)/         # route group: the signed-in chrome (sidebar + header)
 │   │   ├── admin/       # dashboard shell + one page per module surface
 │   │   └── profile/     # the self-service page, at /profile — not under /admin
-│   └── …                # login, forgot-password, reset-password (no chrome)
+│   └── …                # sign-in, forgot-password, reset-password (no chrome)
 ├── components/ui/       # shadcn/ui — source you own
 ├── components/admin/    # sidebar, page header, theme toggle
 └── lib/                 # api client (token refresh), session provider

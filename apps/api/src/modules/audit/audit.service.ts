@@ -4,12 +4,14 @@ import {
   buildPage,
   decodeCursor,
   keysetCondition,
+  normalizeIpAddress,
   normalizeLimit,
+  users,
   type DatabaseHandle,
   type Page,
 } from '@app/core'
 import type { AuditLog, ListAuditQuery } from '@app/contracts'
-import { and, desc, eq, gte, lt, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, getTableColumns, gte, lt, sql, type SQL } from 'drizzle-orm'
 import { DATABASE } from '../../platform/tokens'
 
 /**
@@ -44,8 +46,11 @@ export class AuditService {
         .from(auditLogs)
         .where(base.length > 0 ? and(...base) : undefined),
       this.database.db
-        .select()
+        .select({ ...getTableColumns(auditLogs), actorEmail: users.email })
         .from(auditLogs)
+        // Left join: a system action has no user, and a deleted user must still
+        // show the action that was recorded against them.
+        .leftJoin(users, eq(users.id, auditLogs.actorId))
         .where(filters.length > 0 ? and(...filters) : undefined)
         .orderBy(desc(auditLogs.occurredAt), desc(auditLogs.id))
         .limit(pageSize + 1),
@@ -68,11 +73,14 @@ export class AuditService {
         module: row.module,
         action: row.action,
         actorId: row.actorId,
+        actorEmail: row.actorEmail ?? null,
         actorType: row.actorType as AuditLog['actorType'],
         targetType: row.targetType,
         targetId: row.targetId,
         status: row.status as AuditLog['status'],
-        ip: row.ip,
+        // Records written before the write path normalised the address are
+        // still `::ffff:…`; render them the same way as fresh ones.
+        ip: normalizeIpAddress(row.ip) ?? null,
         userAgent: row.userAgent,
         requestId: row.requestId,
         metadata: (row.metadata as Record<string, unknown> | null) ?? null,

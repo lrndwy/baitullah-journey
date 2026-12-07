@@ -21,7 +21,7 @@ import {
   type Logger,
   type RedisClient,
 } from '@app/core'
-import { isPasswordExpired, type SessionUser } from '@app/contracts'
+import { isPasswordExpired, type PasswordLoginChallenge, type SessionUser } from '@app/contracts'
 import { AUDIT_RECORDER, APP_ENV, DATABASE, EVENT_BUS, LOGGER, REDIS } from '../../platform/tokens'
 import { assertPasswordPolicy } from '../../platform/security/password-policy'
 import { PermissionResolver } from '../../platform/security/permission-resolver.service'
@@ -29,6 +29,7 @@ import { ImageUploadService } from '../../platform/storage/image-upload.service'
 import { resolveAvatarUrl } from '../../platform/storage/avatar-url'
 import { TokenService } from '../../platform/security/token.service'
 import { PasswordResetService } from './password-reset.service'
+import { LoginVerificationService } from './login-verification.service'
 import { isAccountLocked, lockRemainingMinutes, nextFailedLoginState } from './login-lock'
 
 export interface OAuthProfile {
@@ -78,6 +79,7 @@ export class AuthService {
     private readonly tokens: TokenService,
     private readonly permissions: PermissionResolver,
     private readonly passwordReset: PasswordResetService,
+    private readonly loginVerification: LoginVerificationService,
     private readonly mailer: Mailer,
     private readonly images: ImageUploadService,
   ) {}
@@ -235,19 +237,34 @@ It expires in ${minutes} minute(s). If you did not request this, you can ignore 
   }
 
   /**
-   * Email + password sign-in. Exists so that resetting a password (and an
-   * administrator creating a user with one) actually leads somewhere.
+   * Step one of an email + password sign-in. Exists so that resetting a
+   * password (and an administrator creating a user with one) actually leads
+   * somewhere.
    *
    * A wrong password and an unknown address produce the same error, and the
    * hash comparison happens even when the account is missing, so response time
    * does not reveal which addresses exist.
+   *
+   * On success no session is issued: a six-digit code goes to the account's
+   * mailbox and the caller must present it at `verifyPasswordLogin`.
    */
-  async loginWithPassword(email: string, password: string, meta: SessionMeta): Promise<IssuedSession> {
+  /**
+   * Step one of a password sign-in. With sign-in verification on, a correct
+   * password only mails a six-digit code and the caller must exchange it at
+   * `verifyPasswordLogin`. With `LOGIN_VERIFICATION_ENABLED=false` the session
+   * is created here and this returns an `IssuedSession` instead.
+   */
+  async beginPasswordLogin(
+    email: string,
+    password: string,
+    meta: SessionMeta,
+  ): Promise<PasswordLoginChallenge | IssuedSession> {
     const normalized = email.trim().toLowerCase()
     const [user] = await this.database.db
       .select({
         id: users.id,
         email: users.email,
+        name: users.name,
         status: users.status,
         passwordHash: users.passwordHash,
         passwordChangedAt: users.passwordChangedAt,
@@ -292,6 +309,68 @@ It expires in ${minutes} minute(s). If you did not request this, you can ignore 
         .set({ failedLoginAttempts: 0, lockedUntil: null })
         .where(eq(users.id, user.id))
     }
+
+    // Verification disabled: the password is the only factor, so hand back a
+    // session now rather than a challenge the client would have to complete.
+    if (!this.env.LOGIN_VERIFICATION_ENABLED) {
+      return this.createSession(user.id, user.email, meta)
+    }
+
+    const { code, expiresAt } = await this.loginVerification.issue(user.id)
+    const minutes = Math.max(1, Math.round((expiresAt.getTime() - Date.now()) / 60_000))
+
+    await this.mailer.send({
+      to: user.email,
+      subject: 'Your sign-in code',
+      text: `Hello${user.name ? ` ${user.name}` : ''},
+
+Your sign-in code is: ${code}
+
+It expires in ${minutes} minute(s). If you did not try to sign in, change your password immediately.`,
+    })
+
+    await this.audit.record({
+      action: 'auth.login.verification_sent',
+      module: 'auth',
+      actorId: user.id,
+      actorType: 'user',
+      targetType: 'user',
+      targetId: user.id,
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    })
+
+    return {
+      status: 'verification_required',
+      email: user.email,
+      expiresAt: expiresAt.toISOString(),
+      // Only ever surfaced when the platform is explicitly in local dev mode.
+      ...(this.mailer.configured || !devLoginEnabled() ? {} : { devCode: code }),
+    }
+  }
+
+  /**
+   * Step two: exchanges the emailed code for a session. The password was
+   * already checked by `beginPasswordLogin`, so possession of the mailbox is
+   * the second factor and a code alone can never create a session.
+   */
+  async verifyPasswordLogin(
+    email: string,
+    code: string,
+    meta: SessionMeta,
+  ): Promise<IssuedSession> {
+    const normalized = email.trim().toLowerCase()
+    const [user] = await this.database.db
+      .select({ id: users.id, email: users.email, status: users.status })
+      .from(users)
+      .where(and(eq(users.email, normalized), isNull(users.deletedAt)))
+      .limit(1)
+
+    if (!user) throw new UnauthorizedError('That code is invalid or has expired')
+    if (user.status !== 'active') throw new ForbiddenError('Account is suspended')
+
+    await this.loginVerification.consume(user.id, code)
 
     return this.createSession(user.id, user.email, meta)
   }

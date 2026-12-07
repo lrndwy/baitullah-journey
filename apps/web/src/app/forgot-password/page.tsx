@@ -93,7 +93,7 @@ export default function ForgotPasswordPage() {
                 Send reset code
               </Button>
               <Link
-                href="/login"
+                href="/uhuyorangsenang"
                 className="flex items-center gap-1 text-xs text-muted-foreground hover:underline"
               >
                 <ArrowLeftIcon className="size-3" />

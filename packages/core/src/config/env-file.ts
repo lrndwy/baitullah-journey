@@ -1,6 +1,9 @@
 import { existsSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, isAbsolute, resolve } from 'node:path'
 import { loadEnvFile } from 'node:process'
+
+/** The `.env` this process actually loaded, if any. */
+let loadedFile: string | undefined
 
 /**
  * Loads the first `.env` found at or above `startDir`.
@@ -16,6 +19,7 @@ export function loadEnvFileFromAncestors(startDir: string = process.cwd()): stri
     const candidate = resolve(dir, '.env')
     if (existsSync(candidate)) {
       loadEnvFile(candidate)
+      loadedFile = candidate
       return candidate
     }
 
@@ -25,4 +29,24 @@ export function loadEnvFileFromAncestors(startDir: string = process.cwd()): stri
   }
 
   return undefined
+}
+
+/**
+ * Directory of the loaded `.env`, or `undefined` when the environment was
+ * inherited instead of read from a file (a container, or a test runner).
+ */
+export function envFileDir(): string | undefined {
+  return loadedFile ? dirname(loadedFile) : undefined
+}
+
+/**
+ * Resolves a path taken from an environment variable. Relative paths are read
+ * from the repository root — the directory holding the `.env` — not from the
+ * process working directory, which differs between `pnpm dev` (a workspace
+ * package) and a one-off script. Absolute paths pass through unchanged, so a
+ * container's `/certs/...` is untouched.
+ */
+export function resolveEnvPath(path: string): string {
+  if (isAbsolute(path)) return path
+  return resolve(envFileDir() ?? process.cwd(), path)
 }

@@ -23,7 +23,23 @@ const get = async (path, token) => {
 
 const adminEmail = process.env.BOOTSTRAP_ADMIN_EMAIL ?? 'admin@baitullahjourney.id'
 const adminPassword = process.env.BOOTSTRAP_ADMIN_PASSWORD ?? 'ChangeMeNow1!'
-const admin = (await post('/api/auth/login', { email: adminEmail, password: adminPassword })).body.accessToken
+
+/**
+ * Two-step sign-in (see smoke-assets.mjs): the password check answers with a
+ * challenge and `devCode` is the code, present only when mail is unset and
+ * AUTH_DEV_LOGIN=true.
+ */
+const signIn = async () => {
+  const challenge = (await post('/api/auth/login', { email: adminEmail, password: adminPassword })).body
+  if (challenge?.status !== 'verification_required' || !challenge.devCode) {
+    throw new Error('Sign-in needs the emailed code; run with AUTH_DEV_LOGIN=true and no SMTP_URL.')
+  }
+  const verified = await post('/api/auth/login/verify', { email: adminEmail, code: challenge.devCode })
+  if (!verified.body?.accessToken) throw new Error(`Sign-in verification failed: HTTP ${verified.status}`)
+  return verified.body.accessToken
+}
+
+const admin = await signIn()
 console.log('admin signed in')
 
 const list = async () => (await get('/api/users?limit=50', admin)).body.items.map((u) => u.email)
@@ -76,9 +92,9 @@ console.log(`  files: ${JSON.stringify(report.files)}`)
 
 // The session used for the restore was cleared by the truncate, so a fresh
 // sign-in is required — that is the intended behaviour, not a failure.
-const relogin = await post('/api/auth/login', { email: adminEmail, password: adminPassword })
-console.log(`\nre-sign-in after replace: HTTP ${relogin.status}`)
-const admin2 = relogin.body.accessToken
+// The restore truncates the verification-code table, so a fresh code is issued.
+const admin2 = await signIn()
+console.log('\nre-sign-in after replace: ok')
 
 const after = (await get('/api/users?limit=50', admin2)).body.items.map((u) => u.email)
 const auditAfter = await auditCount(admin2)

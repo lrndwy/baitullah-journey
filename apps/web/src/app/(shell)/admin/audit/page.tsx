@@ -135,7 +135,12 @@ export default function AuditPage() {
                   <code className="text-xs">{log.action}</code>
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">
-                  {log.actorId ?? <Badge variant="outline">{log.actorType}</Badge>}
+                  {log.actorEmail ??
+                    (log.actorId ? (
+                      <span className="font-mono">{log.actorId}</span>
+                    ) : (
+                      <Badge variant="outline">{log.actorType}</Badge>
+                    ))}
                 </TableCell>
                 <TableCell>
                   <Badge variant={STATUS_VARIANT[log.status] ?? 'outline'}>{log.status}</Badge>
@@ -208,8 +213,9 @@ function AuditDetailDialog({ entry, onClose }: { entry: AuditLog; onClose: () =>
           <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
             <Field label="Record id" value={entry.id} mono />
             <Field label="Request id" value={entry.requestId ?? undefined} mono />
-            <Field label="Actor" value={entry.actorId ?? `(${entry.actorType})`} mono />
+            <Field label="Actor email" value={entry.actorEmail ?? undefined} />
             <Field label="Actor type" value={entry.actorType} />
+            <Field label="Actor id" value={entry.actorId ?? undefined} mono />
             <Field label="Target" value={entry.targetType ? `${entry.targetType} ${entry.targetId ?? ''}` : undefined} mono />
             <Field label="IP" value={entry.ip ?? undefined} />
             <Field label="User agent" value={entry.userAgent ?? undefined} />

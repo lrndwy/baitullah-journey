@@ -8,14 +8,54 @@ name: baitullah-journey-prod
 # this file deliberately does not terminate TLS itself.
 
 services:
+  # ── TLS certificates ──────────────────────────────────────────────────────
+  # As in the development stack. In a real deployment these PEMs come from a
+  # secret manager rather than a host directory; the ownership fix is the same
+  # either way, because PostgreSQL refuses a group- or world-readable key.
+  cert-init:
+    image: postgres:17-alpine
+    user: '0:0'
+    volumes:
+      - ./postgres/certs:/src:ro
+      - pgcerts:/dest
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        cp /src/ca-cert.pem /src/server-cert.pem /src/server-key.pem /dest/
+        chown -R postgres:postgres /dest
+        chmod 600 /dest/server-key.pem
+        chmod 644 /dest/ca-cert.pem /dest/server-cert.pem
+        echo "certificates staged for postgres"
+
   postgres:
     image: postgres:17-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-app}
+    # TLS is on; a client that cannot negotiate it is refused by pg_hba.conf.
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/server-cert.pem
+      - -c
+      - ssl_key_file=/certs/server-key.pem
+      - -c
+      - ssl_ca_file=/certs/ca-cert.pem
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+      - -c
+      - password_encryption=scram-sha-256
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - pgcerts:/certs:ro
+    depends_on:
+      cert-init:
+        condition: service_completed_successfully
     restart: unless-stopped
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB:-app}']
@@ -62,6 +102,10 @@ services:
       PORT: '3000'
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-app}
       DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+      # Verify the server certificate against the cluster's own CA. `require`
+      # would encrypt without verifying, which does not stop a man in the middle.
+      DATABASE_SSL_MODE: ${DATABASE_SSL_MODE:-verify-full}
+      DATABASE_SSL_CA_FILE: /certs/ca-cert.pem
       REDIS_URL: redis://redis:6379
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET}
@@ -77,10 +121,15 @@ services:
       S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:?set S3_PUBLIC_ENDPOINT to the browser-reachable object storage URL}
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-no-reply@example.com}
+      # Sign-in verification (emailed six-digit code). Kept `true` unless the
+      # environment explicitly turns it off.
+      LOGIN_VERIFICATION_ENABLED: ${LOGIN_VERIFICATION_ENABLED:-true}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       AUTH_DEV_LOGIN: 'false'
     ports:
       - '3000:3000'
+    volumes:
+      - pgcerts:/certs:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -116,5 +165,6 @@ services:
 
 volumes:
   pgdata:
+  pgcerts:
   redisdata:
   rustfsdata:

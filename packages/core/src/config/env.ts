@@ -16,6 +16,25 @@ const EnvSchema = z.object({
 
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
+
+  /**
+   * TLS for the database connection. The default is `verify-full`: an
+   * unencrypted or unverified connection to the database is a defect, not a
+   * configuration choice, and a default of `prefer` (libpq's) silently
+   * downgrades under an active attacker.
+   *
+   *   disable      — plaintext; only for a unix socket or an isolated lab host
+   *   require      — encrypt, do not verify the server certificate
+   *   verify-ca    — encrypt and verify the chain
+   *   verify-full  — encrypt, verify the chain and the hostname (default)
+   *
+   * The two `*_FILE` values are read at pool creation, so rotating a
+   * certificate needs a restart rather than a rebuild.
+   */
+  DATABASE_SSL_MODE: z.enum(['disable', 'require', 'verify-ca', 'verify-full']).default('verify-full'),
+  DATABASE_SSL_CA_FILE: z.string().optional(),
+  DATABASE_SSL_CERT_FILE: z.string().optional(),
+  DATABASE_SSL_KEY_FILE: z.string().optional(),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
 
   JWT_ACCESS_SECRET: z.string().min(16, 'JWT_ACCESS_SECRET must be at least 16 characters'),
@@ -99,6 +118,22 @@ const EnvSchema = z.object({
 
   PASSWORD_RESET_TTL_SECONDS: z.coerce.number().int().positive().default(600),
   PASSWORD_RESET_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
+
+  /**
+   * Second step of a password sign-in: a six-digit code emailed after the
+   * password is accepted. The window is shorter than a password reset's,
+   * because the user is already at the keyboard.
+   */
+  LOGIN_VERIFICATION_TTL_SECONDS: z.coerce.number().int().positive().default(300),
+  LOGIN_VERIFICATION_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
+
+  /**
+   * When false, a correct password signs the user straight in: the emailed
+   * six-digit code step is skipped entirely. Intended for local/dev setups
+   * where the mailbox is unreliable; leave it on in production, because the
+   * code is what proves possession of the account's inbox.
+   */
+  LOGIN_VERIFICATION_ENABLED: z.string().default('true').transform(boolFlag),
 
   /**
    * Optional bootstrap administrator. When email + password are set and no

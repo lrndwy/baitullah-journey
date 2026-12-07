@@ -38,7 +38,8 @@ Google sign-in
   browser → POST /api/auth/exchange {code}  → session + tokens
 
 Email + password
-  browser → POST /api/auth/login {email, password}
+  browser → POST /api/auth/login {email, password}    → verifies password, emails a 6-digit code
+  browser → POST /api/auth/login/verify {email, code} → session + tokens
 
 Every subsequent request
   browser → Authorization: Bearer <jwt>     → AuthGuard verifies, resolves roles
@@ -48,6 +49,26 @@ Every subsequent request
 Tokens in a redirect URL end up in browser history, server logs and `Referer`
 headers. That is why the OAuth callback hands back a **single-use code** instead
 (120-second TTL, stored in Redis, consumed once).
+
+### Why a correct password is not enough
+
+`POST /api/auth/login` never returns a session. It verifies the password, mails
+a six-digit code and answers `{ status: 'verification_required', ... }`. Only
+`POST /api/auth/login/verify` consumes that code and creates the session.
+
+- The code lives in `auth.login_verification_codes`: hashed at rest,
+single-use, expiring after `LOGIN_VERIFICATION_TTL_SECONDS` (default 5
+minutes) and invalidated after `LOGIN_VERIFICATION_MAX_ATTEMPTS` wrong guesses.
+- It is a **separate table** from the password-reset codes, so a pending reset
+and a pending sign-in can never consume each other's code.
+- Google sign-in is unchanged: the provider has already verified the mailbox.
+- Without `SMTP_URL` the code is written to the log — and, when
+`AUTH_DEV_LOGIN` is on, also returned as `devCode` — so local development can
+still sign in.
+- Set `LOGIN_VERIFICATION_ENABLED=false` to skip the step: `POST /api/auth/login`
+then creates the session immediately and answers a `TokenResponse` (no
+`status`). Intended for dev setups without a working mailbox — leaving it off
+in production makes the password the only factor.
 
 ### Why refresh tokens rotate
 

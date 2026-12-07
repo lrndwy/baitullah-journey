@@ -30,6 +30,14 @@ export const PasswordLoginSchema = z.object({
 
 export type PasswordLoginInput = z.infer<typeof PasswordLoginSchema>
 
+/** Step two of a password sign-in: the code emailed after the password check. */
+export const VerifyLoginSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(320),
+  code: PasswordResetCodeSchema,
+})
+
+export type VerifyLoginInput = z.infer<typeof VerifyLoginSchema>
+
 export const ResetPasswordSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(320),
   code: PasswordResetCodeSchema,
@@ -73,6 +81,26 @@ export interface TokenResponse {
   expiresAt: string
   user: SessionUser
 }
+
+/**
+ * What `POST /auth/login` answers when the password was accepted: a session is
+ * deliberately withheld until the emailed code is verified.
+ */
+export interface PasswordLoginChallenge {
+  status: 'verification_required'
+  email: string
+  /** ISO-8601 expiry of the emailed code. */
+  expiresAt: string
+  /** Present only when mail is not configured, so local dev can proceed. */
+  devCode?: string
+}
+
+/**
+ * `POST /auth/login` answers with a challenge when sign-in verification is on,
+ * and directly with the session (`TokenResponse`) when
+ * `LOGIN_VERIFICATION_ENABLED=false`. Discriminate on the `status` field.
+ */
+export type PasswordLoginResponse = PasswordLoginChallenge | TokenResponse
 
 export interface ModuleMeta {
   name: string

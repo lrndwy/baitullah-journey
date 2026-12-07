@@ -24,6 +24,8 @@ export interface AuditLog {
   module: string
   action: string
   actorId: string | null
+  /** Resolved from `actorId`; `null` for a system actor or a deleted user. */
+  actorEmail: string | null
   actorType: 'user' | 'system' | 'api_key'
   targetType: string | null
   targetId: string | null

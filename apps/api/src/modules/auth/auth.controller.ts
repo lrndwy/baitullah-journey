@@ -9,11 +9,16 @@ import { RefreshRequestSchema, type RefreshRequest, type TokenResponse } from '@
 import {
   ChangePasswordSchema,
   ForgotPasswordSchema,
+  PasswordLoginSchema,
   ResetPasswordSchema,
+  VerifyLoginSchema,
   type ChangePasswordInput,
   type ForgotPasswordInput,
   type ForgotPasswordResponse,
+  type PasswordLoginChallenge,
+  type PasswordLoginInput,
   type ResetPasswordInput,
+  type VerifyLoginInput,
 } from '@app/contracts'
 import type { Request, Response } from 'express'
 import { z } from 'zod'
@@ -22,11 +27,6 @@ import { ZodValidationPipe } from '../../platform/validation/zod.pipe'
 import { AuthService, type IssuedSession, type SessionMeta } from './auth.service'
 
 const UuidSchema = z.string().uuid()
-
-const PasswordLoginSchema = z.object({
-  email: z.string().trim().toLowerCase().email().max(320),
-  password: z.string().min(1).max(200),
-})
 
 function readRefreshCookie(request: Request): string | undefined {
   const cookies = request.cookies as Record<string, string> | undefined
@@ -45,18 +45,41 @@ function sessionMeta(request: Request): SessionMeta {
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
-  /** Email + password sign-in, for accounts that have a password set. */
+  /**
+   * Email + password sign-in, step one. A correct password only starts the
+   * verification: a six-digit code is mailed and the caller exchanges it at
+   * `login/verify` for the session. When `LOGIN_VERIFICATION_ENABLED=false`
+   * the session is returned here directly, discriminated by its `accessToken`.
+   */
   @Public()
   @AuditAction('auth.login')
   @Post('login')
   async login(
-    @Body(new ZodValidationPipe(PasswordLoginSchema)) body: { email: string; password: string },
+    @Body(new ZodValidationPipe(PasswordLoginSchema)) body: PasswordLoginInput,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<PasswordLoginChallenge | TokenResponse> {
+    const result = await this.auth.beginPasswordLogin(body.email, body.password, sessionMeta(request))
+
+    // Verification disabled: `result` is already a session, so it needs the
+    // refresh cookie exactly as `login/verify` would have set it.
+    if (!('status' in result)) return this.respondWithSession(response, result)
+
+    return result
+  }
+
+  /** Step two: exchange the emailed code for a session. */
+  @Public()
+  @AuditAction('auth.login.verify')
+  @Post('login/verify')
+  async verifyLogin(
+    @Body(new ZodValidationPipe(VerifyLoginSchema)) body: VerifyLoginInput,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<TokenResponse> {
     return this.respondWithSession(
       response,
-      await this.auth.loginWithPassword(body.email, body.password, sessionMeta(request)),
+      await this.auth.verifyPasswordLogin(body.email, body.code, sessionMeta(request)),
     )
   }
 

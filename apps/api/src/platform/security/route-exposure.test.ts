@@ -44,6 +44,7 @@ const PUBLIC_ROUTES = [
   'GET /content/galleries/:id/images/:imageId/file',
   'GET /content/testimonials/:id/photo',
   'POST /auth/login',
+  'POST /auth/login/verify',
   'POST /auth/password/forgot',
   'POST /auth/password/reset',
   'POST /auth/refresh',

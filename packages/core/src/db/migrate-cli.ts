@@ -1,6 +1,7 @@
 import '../config/auto-env'
 import { Pool } from 'pg'
 import { getEnv } from '../config/index'
+import { databasePoolConfig } from './client'
 import { CORE_MIGRATIONS_DIR, runMigrations } from './migrate'
 
 /**
@@ -9,7 +10,9 @@ import { CORE_MIGRATIONS_DIR, runMigrations } from './migrate'
  * schema changes before any application process starts.
  */
 async function main(): Promise<void> {
-  const pool = new Pool({ connectionString: getEnv().DATABASE_URL })
+  // Same TLS policy as the application pool: a migration run must not be the
+  // one path that quietly connects in plaintext.
+  const pool = new Pool(databasePoolConfig(getEnv()))
   try {
     const applied = await runMigrations(pool, [{ name: 'core', dir: CORE_MIGRATIONS_DIR }])
     console.log(

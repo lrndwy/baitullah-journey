@@ -123,6 +123,32 @@ export const passwordResetCodes = authSchema.table(
   ],
 )
 
+/**
+ * The second step of a password sign-in: the six-digit code mailed after the
+ * password checked out. Kept apart from `password_reset_codes` so a pending
+ * reset and a pending sign-in can never consume each other's code.
+ */
+export const loginVerificationCodes = authSchema.table(
+  'login_verification_codes',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** Only the hash of the emailed code is persisted. */
+    codeHash: text('code_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    /** Wrong guesses so far; the code is invalidated at the configured limit. */
+    attempts: integer('attempts').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('login_verification_codes_user_idx').on(t.userId),
+    index('login_verification_codes_expires_idx').on(t.expiresAt),
+  ],
+)
+
 export const roles = rbacSchema.table(
   'roles',
   {

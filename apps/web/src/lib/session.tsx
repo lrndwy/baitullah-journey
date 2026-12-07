@@ -1,9 +1,14 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import type { NavigationItem, SessionUser, TokenResponse } from '@app/contracts'
+import type {
+  NavigationItem,
+  PasswordLoginChallenge,
+  PasswordLoginResponse,
+  SessionUser,
+  TokenResponse,
+} from '@app/contracts'
 import { apiFetch, clearSession, refreshSession, tokenStore } from './api'
-
 interface SessionState {
   user: SessionUser | null
   status: 'loading' | 'authenticated' | 'anonymous'
@@ -13,7 +18,14 @@ interface SessionContextValue extends SessionState {
   navigation: NavigationItem[]
   can: (permission: string) => boolean
   adopt: (session: TokenResponse) => void
-  signIn: (email: string, password: string) => Promise<void>
+  /**
+   * Step one: resolves with the challenge once the password is accepted, or
+   * with `null` when the API signed the user in directly (login verification
+   * disabled), in which case the session is already adopted.
+   */
+  signIn: (email: string, password: string) => Promise<PasswordLoginChallenge | null>
+  /** Step two: exchanges the emailed code for the session. */
+  verifyLogin: (email: string, code: string) => Promise<void>
   signOut: () => Promise<void>
   /**
    * Re-reads the signed-in user. The sidebar avatar comes from this object, so
@@ -79,10 +91,27 @@ export function SessionProvider({ children }: { children: ReactNode }): ReactNod
   }, [state.status])
 
   const signIn = useCallback(
-    async (email: string, password: string) => {
-      const session = await apiFetch<TokenResponse>('/api/auth/login', {
+    async (email: string, password: string): Promise<PasswordLoginChallenge | null> => {
+      const result = await apiFetch<PasswordLoginResponse>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password }),
+      })
+      // A session body (no `status`) means verification is off server-side:
+      // adopt it and signal the caller that there is no code step to show.
+      if (!('status' in result)) {
+        adopt(result)
+        return null
+      }
+      return result
+    },
+    [adopt],
+  )
+
+  const verifyLogin = useCallback(
+    async (email: string, code: string) => {
+      const session = await apiFetch<TokenResponse>('/api/auth/login/verify', {
+        method: 'POST',
+        body: JSON.stringify({ email, code }),
       })
       adopt(session)
     },
@@ -114,7 +143,7 @@ export function SessionProvider({ children }: { children: ReactNode }): ReactNod
 
   return (
     <SessionContext.Provider
-      value={{ ...state, navigation, can, adopt, signIn, signOut, refreshUser }}
+      value={{ ...state, navigation, can, adopt, signIn, verifyLogin, signOut, refreshUser }}
     >
       {children}
     </SessionContext.Provider>

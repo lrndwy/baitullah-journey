@@ -48,7 +48,7 @@ function ResetForm() {
         body: JSON.stringify({ email, code, newPassword }),
       })
       toast.success('Password updated. Every session was signed out.')
-      router.replace('/login')
+      router.replace('/uhuyorangsenang')
     } catch (cause) {
       toast.error(cause instanceof ApiError ? cause.message : 'Could not reset the password')
     } finally {

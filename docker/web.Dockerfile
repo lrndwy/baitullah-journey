@@ -58,7 +58,7 @@ EXPOSE 3001
 
 # The browser-facing API origin is read at start, not baked in at build time.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=5 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3001)+'/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3001)+'/uhuyorangsenang').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 
 # `exec` matters: it replaces the shell, so `next` becomes PID 1 and receives
 # `docker stop`'s SIGTERM directly. Going through `pnpm --filter … start` would

@@ -11,13 +11,87 @@ x-postgres-env: &postgres-env
   POSTGRES_DB: app
 
 services:
+  # ── TLS certificates ──────────────────────────────────────────────────────
+  # PostgreSQL refuses to start if `ssl_key_file` is readable by anyone but its
+  # own user, and a host-generated key is owned by the developer, not by the
+  # container's `postgres` user. This one-shot service copies the certificates
+  # into a volume with the right owner and mode, so `postgres` can use them.
+  #
+  # Generate them once with:  ./docker/postgres/generate-certs.sh
+  cert-init:
+    image: postgres:17-alpine
+    user: '0:0'
+    volumes:
+      - ./postgres/certs:/src:ro
+      - pgcerts:/dest
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        cp /src/ca-cert.pem /src/server-cert.pem /src/server-key.pem /dest/
+        chown -R postgres:postgres /dest
+        chmod 600 /dest/ca-key.pem /dest/server-key.pem 2>/dev/null || true
+        chmod 600 /dest/server-key.pem
+        chmod 644 /dest/ca-cert.pem /dest/server-cert.pem
+        echo "certificates staged for postgres"
+
   postgres:
     image: postgres:17-alpine
     environment: *postgres-env
+    # TLS is on for every connection this cluster accepts. A client that cannot
+    # negotiate it is refused by pg_hba.conf, not silently downgraded.
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/server-cert.pem
+      - -c
+      - ssl_key_file=/certs/server-key.pem
+      - -c
+      - ssl_ca_file=/certs/ca-cert.pem
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+      - -c
+      - password_encryption=scram-sha-256
+      # ── MODUL VIII — audit trail & logging database ────────────────────────
+      # The module's MySQL "general log" + "audit log" have one PostgreSQL
+      # equivalent: statement logging to a collected file, prefixed so every
+      # line answers who / when / from where. Nothing here was on before, which
+      # is exactly the module's starting scenario ("tidak memiliki logging").
+      - -c
+      - logging_collector=on
+      - -c
+      - log_destination=stderr
+      - -c
+      - log_directory=log
+      - -c
+      - log_filename=postgresql-%Y-%m-%d.log
+      - -c
+      - log_rotation_age=1d
+      - -c
+      - log_statement=all
+      - -c
+      - log_connections=on
+      - -c
+      - log_disconnections=on
+      - -c
+      - 'log_line_prefix=%m [%p] user=%u db=%d app=%a client=%h '
+      - -c
+      - log_min_messages=warning
+      - -c
+      - log_min_error_statement=error
+      - -c
+      - log_lock_waits=on
     ports:
       - '5432:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - pgcerts:/certs:ro
+    depends_on:
+      cert-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres -d app']
       interval: 5s
@@ -65,6 +139,11 @@ services:
       NODE_ENV: development
       PORT: '3000'
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/app
+      # The API verifies the server certificate against the same CA the cluster
+      # presents. `verify-full` is the default in code; stated here so the intent
+      # is visible in the compose file rather than only in the defaults.
+      DATABASE_SSL_MODE: ${DATABASE_SSL_MODE:-verify-full}
+      DATABASE_SSL_CA_FILE: /certs/ca-cert.pem
       REDIS_URL: redis://redis:6379
       JWT_ACCESS_SECRET: dev-only-access-secret-change-me
       JWT_REFRESH_SECRET: dev-only-refresh-secret-change-me
@@ -73,6 +152,14 @@ services:
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@baitullahjourney.id}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-ChangeMeNow1!}
       BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-Administrator}
+      # Mail. Values come from the root `.env` (gitignored), which Compose reads
+      # through the `docker/.env` symlink. Without SMTP_URL the API logs messages
+      # instead of sending them.
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@example.com}
+      # Sign-in verification (emailed six-digit code). Kept `true` unless the
+      # environment explicitly turns it off.
+      LOGIN_VERIFICATION_ENABLED: ${LOGIN_VERIFICATION_ENABLED:-true}
       LOG_LEVEL: debug
       # Module switches, e.g. `MODULES_DISABLED=users docker compose up -d api`
       MODULES_ENABLED: ${MODULES_ENABLED:-}
@@ -88,6 +175,8 @@ services:
       S3_PUBLIC_ENDPOINT: http://localhost:9000
     ports:
       - '3000:3000'
+    volumes:
+      - pgcerts:/certs:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -125,5 +214,6 @@ services:
 
 volumes:
   pgdata:
+  pgcerts:
   redisdata:
   rustfsdata:

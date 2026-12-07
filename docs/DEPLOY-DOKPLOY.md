@@ -420,7 +420,7 @@ dependency order and wait for each to be healthy:
    api listening
    ```
    Then check `https://api.example.com/ready` → `{"status":"ready","checks":{"database":true,"redis":true}}`.
-5. **`web`** → wait for *Running*, then open `https://app.example.com/login`.
+5. **`web`** → wait for *Running*, then open `https://app.example.com/uhuyorangsenang`.
 
 ---
 
@@ -462,7 +462,7 @@ In production `AUTH_DEV_LOGIN` is refused outright, so the bootstrap path is
 2. Authorised redirect URI: `https://api.example.com/api/auth/google/callback`.
 3. Put the client ID and secret in the project variables, then redeploy the
    `api` service.
-4. Open `https://app.example.com/login`, click **Continue with Google**, and sign
+4. Open `https://app.example.com/uhuyorangsenang`, click **Continue with Google**, and sign
    in. That account is now the administrator and can invite everyone else.
 
 If Google is not configured, there is no way in. `AUTH_DEV_LOGIN` is refused in
@@ -476,7 +476,7 @@ the deployment is unreachable until an OAuth client exists.
 ```bash
 curl -s https://api.example.com/health   # {"status":"ok",...}
 curl -s https://api.example.com/ready    # {"status":"ready","checks":{"database":true,"redis":true}}
-curl -sI https://app.example.com/login   # 200
+curl -sI https://app.example.com/uhuyorangsenang   # 200
 ```
 
 Then, from the browser, on the profile page: **upload a photo**. That single

@@ -41,7 +41,7 @@ function AppShell({ children }: { children: ReactNode }) {
   const override = useBreadcrumbContext()
 
   useEffect(() => {
-    if (status === 'anonymous') router.replace('/login')
+    if (status === 'anonymous') router.replace('/uhuyorangsenang')
   }, [router, status])
 
   const crumbs = breadcrumbs(pathname, navigation)

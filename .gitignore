@@ -21,3 +21,6 @@ pnpm-debug.log*
 !.vscode/extensions.json
 
 .superpowers/
+
+# TLS lab certificates and keys — generated per deployment, never committed.
+docker/postgres/certs/

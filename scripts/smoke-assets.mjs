@@ -48,12 +48,35 @@ const uploadImage = async (signPath, completePath, token, bytes = PNG, type = 'i
 
 const adminEmail = process.env.BOOTSTRAP_ADMIN_EMAIL ?? 'admin@baitullahjourney.id'
 const adminPassword = process.env.BOOTSTRAP_ADMIN_PASSWORD ?? 'ChangeMeNow1!'
-const admin = (
-  await call('/api/auth/login', {
+
+/**
+ * Sign-in is two steps: the password check answers with a challenge and a code
+ * goes to the mailbox. With SMTP unset and AUTH_DEV_LOGIN=true the code is
+ * returned as `devCode`; there is no side channel in any other configuration.
+ */
+const signIn = async () => {
+  const challenge = (
+    await call('/api/auth/login', {
+      method: 'POST',
+      body: { email: adminEmail, password: adminPassword },
+    })
+  ).body
+  if (challenge?.status !== 'verification_required' || !challenge.devCode) {
+    throw new Error(
+      'Sign-in needs the emailed code. Run the API with AUTH_DEV_LOGIN=true and no SMTP_URL so devCode is returned.',
+    )
+  }
+  const verified = await call('/api/auth/login/verify', {
     method: 'POST',
-    body: { email: adminEmail, password: adminPassword },
+    body: { email: adminEmail, code: challenge.devCode },
   })
-).body
+  if (!verified.body?.accessToken) {
+    throw new Error(`Sign-in verification failed: HTTP ${verified.status}`)
+  }
+  return verified.body
+}
+
+const admin = await signIn()
 const token = admin.accessToken
 console.log(`signed in as ${admin.user.email}\n`)
 

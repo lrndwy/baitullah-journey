@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Called by the release workflow so images are only published on a green build.
+  # Called by the release workflow: publish images only on a green build.
   workflow_call:
 
 concurrency:
@@ -182,7 +182,9 @@ jobs:
             -e LOG_LEVEL=warn \
             app-api:ci
           for _ in $(seq 1 60); do
-            if curl -fsS http://localhost:3000/ready >/dev/null 2>&1; then exit 0; fi
+            if curl -fsS http://localhost:3000/ready >/dev/null 2>&1; then
+              exit 0
+            fi
             sleep 2
           done
           docker logs api-prod
@@ -195,17 +197,22 @@ jobs:
       # the API origin in at build time.
       - name: The web image reads its API origin at start
         run: |
+          WEB_URL=http://localhost:3001
+          ORIGIN=api.example.test:9999
           docker run -d --name web-runtime --network host \
             -e PORT=3001 \
             -e API_INTERNAL_URL=http://localhost:3000 \
-            -e API_PUBLIC_URL=http://api.example.test:9999 \
+            -e API_PUBLIC_URL=http://$ORIGIN \
             app-web:ci
           for _ in $(seq 1 60); do
-            if curl -fsS http://localhost:3001/login >/dev/null 2>&1; then break; fi
+            if curl -fsS "$WEB_URL/uhuyorangsenang" >/dev/null 2>&1; then
+              break
+            fi
             sleep 2
           done
-          curl -fsS http://localhost:3001/login | grep -q 'api.example.test:9999' \
-            || { echo "The injected API origin is missing from the served HTML"; docker logs web-runtime; exit 1; }
+          curl -fsS "$WEB_URL/uhuyorangsenang" | grep -q "$ORIGIN" \
+            || { echo "API origin missing from the served HTML"; \
+                 docker logs web-runtime; exit 1; }
 
       - name: Container logs
         if: failure()

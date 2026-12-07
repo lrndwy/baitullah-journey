@@ -1,6 +1,12 @@
 import './bootstrap-env'
 import { Pool } from 'pg'
-import { getEnv, isModuleEnabled, runMigrations, type MigrationSource } from '@app/core'
+import {
+  databasePoolConfig,
+  getEnv,
+  isModuleEnabled,
+  runMigrations,
+  type MigrationSource,
+} from '@app/core'
 import { moduleDescriptors } from './modules/index'
 
 /**
@@ -9,7 +15,7 @@ import { moduleDescriptors } from './modules/index'
  * entrypoint exists for CI and for migrating before a deploy rolls out.
  */
 async function main(): Promise<void> {
-  const pool = new Pool({ connectionString: getEnv().DATABASE_URL })
+  const pool = new Pool(databasePoolConfig(getEnv()))
 
   try {
     const sources: MigrationSource[] = []

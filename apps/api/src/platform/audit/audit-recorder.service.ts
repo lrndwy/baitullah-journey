@@ -1,5 +1,5 @@
 import { Inject, Injectable, type Logger } from '@nestjs/common'
-import { auditLogs, type AuditRecordInput, type AuditRecorder, type DatabaseHandle, type Env } from '@app/core'
+import { auditLogs, normalizeIpAddress, type AuditRecordInput, type AuditRecorder, type DatabaseHandle, type Env } from '@app/core'
 import { APP_ENV, DATABASE, LOGGER } from '../tokens'
 
 /**
@@ -29,7 +29,9 @@ export class AuditRecorderService implements AuditRecorder {
         targetType: input.targetType,
         targetId: input.targetId,
         status: input.status ?? 'success',
-        ip: input.ip,
+        // Stored already normalised: the trail is read by operators, and
+        // `::ffff:10.0.0.1` is not what they typed into their firewall.
+        ip: normalizeIpAddress(input.ip),
         userAgent: input.userAgent,
         requestId: input.requestId,
         metadata: input.metadata,
