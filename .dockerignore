@@ -18,3 +18,17 @@ README.md
 .idea
 **/*.log
 .DS_Store
+
+# ── Never needed to build either image ────────────────────────────────────────
+# These are the bulk of the repository (~38 MB of a 40 MB context). Keeping them
+# out of the context makes the build cheap to send and impossible to fail on a
+# full disk, and it is also why a stale clone with half of `reports/` in it no
+# longer matters.
+reports
+*.fig
+*.pdf
+*.docx
+MODUL*
+.codegraph
+.pi
+env.production*.txt

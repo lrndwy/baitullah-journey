@@ -100,7 +100,14 @@ services:
 
   api:
     build:
-      context: ..
+      # `..` is the repository root, resolved against the directory this file is
+      # in. Dokploy copies the compose file into its own app directory before
+      # running it, and `..` then points at `/etc/dokploy/compose/` — a directory
+      # of other apps, with no `package.json` and no `.dockerignore`. The build
+      # fails with `failed to calculate checksum of ...: not found` for every
+      # COPY, which reads like a missing file rather than a wrong root. Set
+      # BUILD_CONTEXT to the clone (`.../<app>/code`) in that case.
+      context: ${BUILD_CONTEXT:-..}
       dockerfile: docker/api.Dockerfile
     environment:
       NODE_ENV: production
@@ -151,7 +158,8 @@ services:
 
   web:
     build:
-      context: ..
+      # See the note on the `api` build context above.
+      context: ${BUILD_CONTEXT:-..}
       dockerfile: docker/web.Dockerfile
       args:
         # Fallback only. `API_PUBLIC_URL` below is what the browser actually
