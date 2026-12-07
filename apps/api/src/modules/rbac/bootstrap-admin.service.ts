@@ -12,6 +12,7 @@ import {
 import { and, eq, isNull } from 'drizzle-orm'
 import { DATABASE } from '../../platform/tokens'
 import { assertPasswordPolicy } from '../../platform/security/password-policy'
+import { RbacSetupService } from './rbac-setup.service'
 
 const logger = createLogger('bootstrap-admin')
 
@@ -21,10 +22,19 @@ const logger = createLogger('bootstrap-admin')
  */
 @Injectable()
 export class BootstrapAdminService implements OnApplicationBootstrap {
-  constructor(@Inject(DATABASE) private readonly database: DatabaseHandle) {}
+  constructor(
+    @Inject(DATABASE) private readonly database: DatabaseHandle,
+    private readonly rbacSetup: RbacSetupService,
+  ) {}
 
   async onApplicationBootstrap(): Promise<void> {
     if (!bootstrapAdminConfigured()) return
+
+    // The `admin` role is created by the RBAC reconciliation, and provider hook
+    // order is not guaranteed — it follows dependency resolution. Awaiting it
+    // here is what stops the first boot from creating an administrator with no
+    // role, which signs in successfully and can then do nothing at all.
+    await this.rbacSetup.ensureReady()
 
     const env = getEnv()
     const email = env.BOOTSTRAP_ADMIN_EMAIL!.toLowerCase()
@@ -42,7 +52,11 @@ export class BootstrapAdminService implements OnApplicationBootstrap {
       .limit(1)
 
     if (existing) {
-      logger.info({ email }, 'bootstrap admin skipped — user already exists')
+      // The account may already exist from a boot that ran before the `admin`
+      // role did, leaving it able to sign in and do nothing. Granting the role
+      // here is idempotent and repairs that without manual SQL.
+      const granted = await this.grantAdminRole(existing.id)
+      logger.info({ email, granted }, 'bootstrap admin skipped — user already exists')
       return
     }
 
@@ -72,5 +86,24 @@ export class BootstrapAdminService implements OnApplicationBootstrap {
     })
 
     logger.info({ email }, 'bootstrap admin created')
+  }
+
+  /** Returns true when the role was missing and has just been added. */
+  private async grantAdminRole(userId: string): Promise<boolean> {
+    const [adminRole] = await this.database.db
+      .select({ id: roles.id })
+      .from(roles)
+      .where(eq(roles.key, 'admin'))
+      .limit(1)
+
+    if (!adminRole) return false
+
+    const inserted = await this.database.db
+      .insert(userRoles)
+      .values({ userId, roleId: adminRole.id })
+      .onConflictDoNothing()
+      .returning({ roleId: userRoles.roleId })
+
+    return inserted.length > 0
   }
 }

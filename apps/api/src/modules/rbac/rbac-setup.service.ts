@@ -13,12 +13,33 @@ const logger = createLogger('rbac')
  */
 @Injectable()
 export class RbacSetupService implements OnApplicationBootstrap {
+  private ready?: Promise<void>
+
   constructor(
     private readonly registry: ModuleRegistry,
     private readonly rbac: RbacService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
+    await this.ensureReady()
+  }
+
+  /**
+   * Runs the reconciliation once, and returns the same promise to every caller.
+   *
+   * `onApplicationBootstrap` order across providers is not guaranteed — it
+   * follows dependency resolution, not the `providers` array. The bootstrap
+   * administrator needs the `admin` role to exist, so it awaits this instead of
+   * assuming it was registered after us. Without that, the first boot created
+   * the administrator with no role at all: the account could sign in and do
+   * nothing.
+   */
+  ensureReady(): Promise<void> {
+    this.ready ??= this.reconcile()
+    return this.ready
+  }
+
+  private async reconcile(): Promise<void> {
     const catalog = this.registry.permissionCatalog()
     const removed = await this.rbac.syncPermissions(catalog)
     await this.rbac.ensureSystemRoles(catalog.map((entry) => entry.key))

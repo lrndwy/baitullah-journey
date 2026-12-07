@@ -170,7 +170,10 @@ services:
       REDIS_URL: redis://redis:6379
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET}
+      JWT_ACCESS_TTL_SECONDS: ${JWT_ACCESS_TTL_SECONDS:-900}
+      JWT_REFRESH_TTL_SECONDS: ${JWT_REFRESH_TTL_SECONDS:-2592000}
       WEB_ORIGIN: ${WEB_ORIGIN:?set WEB_ORIGIN}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
       MODULES_ENABLED: ${MODULES_ENABLED:-}
       MODULES_DISABLED: ${MODULES_DISABLED:-}
       S3_ENDPOINT: ${S3_ENDPOINT:-http://rustfs:9000}
@@ -185,8 +188,40 @@ services:
       # Sign-in verification (emailed six-digit code). Kept `true` unless the
       # environment explicitly turns it off.
       LOGIN_VERIFICATION_ENABLED: ${LOGIN_VERIFICATION_ENABLED:-true}
+      LOGIN_VERIFICATION_TTL_SECONDS: ${LOGIN_VERIFICATION_TTL_SECONDS:-300}
+      LOGIN_VERIFICATION_MAX_ATTEMPTS: ${LOGIN_VERIFICATION_MAX_ATTEMPTS:-5}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       AUTH_DEV_LOGIN: 'false'
+
+      # ── Accounts and sign-in policy ─────────────────────────────────────────
+      # Everything below was missing from this list, so the values in .env were
+      # silently ignored: `docker compose` only passes what is written here, and
+      # a variable that is not listed never reaches the container.
+      #
+      # The bootstrap administrator is the one that bit us — with no
+      # BOOTSTRAP_ADMIN_* in the container, no administrator was ever created, so
+      # the first sign-in answered "invalid credentials" on a stack that had
+      # started perfectly. Empty is treated as unset by the schema.
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-Administrator}
+      PASSWORD_POLICY: ${PASSWORD_POLICY:-STRONG}
+      PASSWORD_MIN_LENGTH: ${PASSWORD_MIN_LENGTH:-12}
+      PASSWORD_MAX_AGE_DAYS: ${PASSWORD_MAX_AGE_DAYS:-0}
+      PASSWORD_RESET_TTL_SECONDS: ${PASSWORD_RESET_TTL_SECONDS:-600}
+      PASSWORD_RESET_MAX_ATTEMPTS: ${PASSWORD_RESET_MAX_ATTEMPTS:-5}
+      LOGIN_MAX_FAILED_ATTEMPTS: ${LOGIN_MAX_FAILED_ATTEMPTS:-5}
+      LOGIN_LOCK_MINUTES: ${LOGIN_LOCK_MINUTES:-15}
+      RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-300}
+      AUDIT_ENABLED: ${AUDIT_ENABLED:-true}
+
+      # ── Google sign-in (optional) ───────────────────────────────────────────
+      # The callback defaults to the API origin rather than localhost, which is
+      # the schema default and would never match a real deployment.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_CALLBACK_URL: ${GOOGLE_CALLBACK_URL:-${API_PUBLIC_URL}/api/auth/google/callback}
     # Not published to the host. The reverse proxy (Dokploy/Traefik, Caddy, ALB)
     # joins this network and dials `api:3000` directly; binding a host port would
     # let anything on the internet reach the API without going through it.
