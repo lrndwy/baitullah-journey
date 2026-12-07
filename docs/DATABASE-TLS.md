@@ -88,6 +88,23 @@ group-readable `ssl_key_file`, and `cert-init` in the compose file exists to fix
 the ownership, because a file generated on the host is owned by the developer
 rather than by the container's `postgres` user.
 
+## Generating them automatically
+
+The `docker/docker-compose.prod.yml` stack does not require this step. Its
+`cert-init` service generates a CA and a server certificate into
+`<compose dir>/postgres/certs/` when that directory is empty, then stages them
+in the volume PostgreSQL reads. That directory is gitignored — it is generated
+per deployment — so a fresh clone never has certificates in it, and a `cp` from
+an empty directory is what used to fail the deploy with `exit 1`.
+
+Generation is idempotent: a second deploy finds the PEMs and reuses them, so the
+CA does not change under clients that already trust it. Drop your own
+`ca-cert.pem`, `server-cert.pem` and `server-key.pem` into that directory and
+they take precedence over generation. The server certificate's SAN must still
+include `postgres`, the name the API dials inside the compose network — under
+`verify-full` a certificate without it is rejected with
+`ERR_TLS_CERT_ALTNAME_INVALID`.
+
 ## Verifying it
 
 Against a running stack:

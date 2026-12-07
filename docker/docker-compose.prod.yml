@@ -14,20 +14,69 @@ name: baitullah-journey-prod
 
 services:
   # ── TLS certificates ──────────────────────────────────────────────────────
-  # As in the development stack. In a real deployment these PEMs come from a
-  # secret manager rather than a host directory; the ownership fix is the same
-  # either way, because PostgreSQL refuses a group- or world-readable key.
+  # Stages the PEMs PostgreSQL and the API use. In a real deployment these come
+  # from a secret manager rather than a host directory; the ownership fix is the
+  # same either way, because PostgreSQL refuses a group- or world-readable key.
+  #
+  # `docker/postgres/certs/` is gitignored — it is generated per deployment — so
+  # a fresh clone has no certificates in it. Rather than failing with exit 1 on
+  # a missing `cp` source, this generates a CA and a server certificate when the
+  # directory is empty, and reuses whatever is already there otherwise. Put real
+  # certificates in `<compose dir>/postgres/certs/` and they win.
   cert-init:
     image: postgres:17-alpine
     user: '0:0'
     volumes:
-      - ./postgres/certs:/src:ro
+      # Read-write on purpose: generated certificates are written back here, so
+      # they survive a redeploy instead of being regenerated (and invalidating
+      # every client that cached the old CA).
+      - ./postgres/certs:/src
       - pgcerts:/dest
     command:
       - sh
       - -c
       - |
         set -e
+        # Paths are literal: Compose interpolates anything written with a dollar
+        # sign in this block, so a shell variable would arrive empty. Double the
+        # dollar sign if one is ever needed.
+        if [ ! -s /src/ca-cert.pem ] || [ ! -s /src/server-cert.pem ] || [ ! -s /src/server-key.pem ]; then
+          echo "no usable certificates in /src — generating a CA and server certificate"
+          apk add --no-cache openssl >/dev/null
+          mkdir -p /src
+          cd /src
+
+          # Certificate authority, reused if only the server cert is missing.
+          if [ ! -s ca-cert.pem ] || [ ! -s ca-key.pem ]; then
+            openssl genrsa -out ca-key.pem 4096
+            openssl req -new -x509 -nodes -days 3650 \
+              -key ca-key.pem -out ca-cert.pem \
+              -subj "/C=ID/O=Baitullah Journey/CN=Baitullah Journey Production CA" \
+              -addext "basicConstraints=critical,CA:TRUE" \
+              -addext "keyUsage=critical,keyCertSign,cRLSign"
+            echo "-- CA created"
+          fi
+
+          # The SAN must contain every name a client dials. The API connects to
+          # `postgres:5432` (the compose service name) under verify-full, and
+          # omitting it is the classic ERR_TLS_CERT_ALTNAME_INVALID failure.
+          openssl genrsa -out server-key.pem 2048
+          openssl req -new -key server-key.pem -out server-req.pem \
+            -subj "/C=ID/O=Baitullah Journey/CN=postgres" \
+            -addext "subjectAltName=DNS:localhost,DNS:postgres,DNS:pg-tls-lab,IP:127.0.0.1,IP:::1" \
+            -addext "basicConstraints=critical,CA:FALSE" \
+            -addext "keyUsage=critical,digitalSignature,keyEncipherment" \
+            -addext "extendedKeyUsage=serverAuth"
+          openssl x509 -req -in server-req.pem -days 3650 \
+            -CA ca-cert.pem -CAkey ca-key.pem -set_serial 01 \
+            -copy_extensions copy -out server-cert.pem
+          chmod 600 ca-key.pem server-key.pem
+          chmod 644 ca-cert.pem server-cert.pem
+          echo "-- server certificate created"
+        else
+          echo "using the certificates already present in /src"
+        fi
+
         cp /src/ca-cert.pem /src/server-cert.pem /src/server-key.pem /dest/
         chown -R postgres:postgres /dest
         chmod 600 /dest/server-key.pem
