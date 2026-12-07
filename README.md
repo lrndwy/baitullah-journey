@@ -359,6 +359,12 @@ docker compose -f docker/docker-compose.prod.yml up --build -d
 docker compose -f docker/docker-compose.prod.yml up --scale api=3
 ```
 
+No service publishes a host port: `api:3000`, `web:3001` and `rustfs:9000`
+are reachable only inside the compose network. Put the TLS terminator on that
+network and route by service name, e.g. `app.example.com → web:3001` and
+`api.example.com → api:3000`. Binding `3000:3000` would expose the API to the
+internet without the proxy in front of it.
+
 Before going live:
 
 - [ ] `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` — `openssl rand -base64 48`.

@@ -6,6 +6,11 @@ name: baitullah-journey-prod
 #
 # Put a TLS terminator (Caddy, Traefik, an ALB) in front of `web` and `api`;
 # this file deliberately does not terminate TLS itself.
+#
+# No service publishes a host port. `api` (3000), `web` (3001) and `rustfs`
+# (9000) are reachable only inside the compose network — attach the reverse
+# proxy to that network (Dokploy does this for you) and route to `api:3000`,
+# `web:3001`, `rustfs:9000` by service name.
 
 services:
   # ── TLS certificates ──────────────────────────────────────────────────────
@@ -126,8 +131,11 @@ services:
       LOGIN_VERIFICATION_ENABLED: ${LOGIN_VERIFICATION_ENABLED:-true}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       AUTH_DEV_LOGIN: 'false'
-    ports:
-      - '3000:3000'
+    # Not published to the host. The reverse proxy (Dokploy/Traefik, Caddy, ALB)
+    # joins this network and dials `api:3000` directly; binding a host port would
+    # let anything on the internet reach the API without going through it.
+    expose:
+      - '3000'
     volumes:
       - pgcerts:/certs:ro
     depends_on:
@@ -157,8 +165,9 @@ services:
       # network; the browser-facing URL is injected into the page instead.
       API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:3000}
       API_PUBLIC_URL: ${API_PUBLIC_URL:?set API_PUBLIC_URL to the browser-reachable API URL}
-    ports:
-      - '3001:3001'
+    # Same as `api`: internal only, reached as `web:3001` by the reverse proxy.
+    expose:
+      - '3001'
     depends_on:
       - api
     restart: unless-stopped

@@ -11,6 +11,10 @@ coverage/
 .env.*.local
 !.env.example
 
+# Production env files carrying real secrets — never commit these.
+env.production*.txt
+.env.production.txt
+
 .DS_Store
 *.log
 npm-debug.log*
