@@ -11,7 +11,8 @@
     "test": "vitest run",
     "boundaries": "node ../../scripts/check-module-boundaries.mjs",
     "db:generate": "node ../../scripts/generate-module-migrations.mjs .",
-    "db:migrate": "node dist/migrate-cli.js"
+    "db:migrate": "node dist/migrate-cli.js",
+    "seed": "node dist/seed-cli.js"
   },
   "dependencies": {
     "@app/contracts": "workspace:*",

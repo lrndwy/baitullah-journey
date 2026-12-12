@@ -424,6 +424,39 @@ dependency order and wait for each to be healthy:
 
 ---
 
+## 5b. Loading the demo catalogue (optional)
+
+A deployed stack starts with an empty catalogue: the boot hook that inserts demo
+content is gated to non-production, so a deployment never seeds itself. Filling
+it is one explicit command inside the running `api` container — migrations run
+first, and the seed is refused when the catalogue already has content:
+
+```bash
+# compose stack
+docker compose -f docker/docker-compose.prod.yml exec api node apps/api/dist/seed-cli.js
+
+# Dokploy application (application services are compose projects under the hood)
+docker ps --format '{{.Names}}' | grep -i api
+docker exec <api-container> node apps/api/dist/seed-cli.js
+```
+
+| Command | Effect |
+| --- | --- |
+| `node apps/api/dist/seed-cli.js` | Seed when empty. Applies pending migrations first; prints what it inserted. |
+| `... --check` | Report the current catalogue and write nothing. |
+| `... --no-migrate` | Skip the migration step. |
+| `... --force` | Truncate the demo tables first, then reseed. **Refused when `NODE_ENV=production`** — it also empties `inquiries.inquiries`. |
+
+The catalogue is 5 categories, 8 packages, 10 departures, 111 itinerary days, 8
+articles, 4 galleries and 6 testimonials, plus the `settings` row (site name,
+WhatsApp, address, licence). Images point at Unsplash URLs.
+
+`--force` exists for development. On a live site, edit the content in the admin
+panel instead: the seed is a starting point, not a sync — running it twice does
+not duplicate rows, and it never overwrites a catalogue that is already there.
+
+---
+
 ## 6. Confirm the internal hostnames
 
 The env blocks above say `<postgres-service-name>`, `<redis-service-name>` and

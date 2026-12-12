@@ -31,7 +31,15 @@ administrator on first boot (existing users are never overwritten).
 
 Public catalogue, content, and inquiry forms are driven by the `packages`,
 `content`, and `inquiries` modules. In development an empty database is seeded
-with demo packages automatically.
+with demo packages automatically. A production stack is never seeded on boot —
+fill it explicitly, once:
+
+```bash
+docker compose -f docker/docker-compose.prod.yml exec api node apps/api/dist/seed-cli.js
+# --check  report without writing   --force  truncate and reseed (refused in production)
+```
+
+See [DEPLOY-DOKPLOY § 5b](docs/DEPLOY-DOKPLOY.md#5b-loading-the-demo-catalogue-optional).
 
 ### Running without Docker
 
