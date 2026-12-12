@@ -63,6 +63,9 @@ async function main() {
   for (const path of [
     '/api/users',
     '/api/_meta/navigation',
+    // Lists which modules a deployment runs, at what version. An inventory of
+    // the stack is not something an anonymous caller needs.
+    '/api/_meta/modules',
     '/api/audit/logs',
     '/api/rbac/roles',
   ]) {
@@ -74,9 +77,11 @@ async function main() {
   const forged = await request('/api/users', { headers: { authorization: 'Bearer not.a.token' } })
   report(forged.status === 401, 'A malformed bearer token is rejected', `status ${forged.status}`)
 
-  // ── Deployment metadata stays public on purpose ────────────────────────────
-  const modules = await request('/api/_meta/modules')
-  report(modules.status === 200, 'GET /api/_meta/modules stays public', `status ${modules.status}`)
+  // ── The password policy stays public on purpose ────────────────────────────
+  // The sign-in and reset forms render these rules before the user types, and a
+  // policy that can only be discovered by failing a submit is one nobody reads.
+  const policy = await request('/api/_meta/password-policy')
+  report(policy.status === 200, 'GET /api/_meta/password-policy stays public', `status ${policy.status}`)
 
   // ── Passwordless / Google entry points stay gone ───────────────────────────
   const devLogin = await request('/api/auth/dev-login', {
