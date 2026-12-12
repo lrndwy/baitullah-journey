@@ -18,22 +18,66 @@ services:
   # into a volume with the right owner and mode, so `postgres` can use them.
   #
   # Generate them once with:  ./docker/postgres/generate-certs.sh
+  #
+  # Same precedence as the production stack, for the same reason: certificates
+  # already in the volume are reused rather than regenerated, because postgres
+  # only reads its certificate at start — a new CA in the volume without a
+  # restarted postgres is what produces SELF_SIGNED_CERT_IN_CHAIN.
   cert-init:
     image: postgres:17-alpine
     user: '0:0'
     volumes:
-      - ./postgres/certs:/src:ro
+      - ./postgres/certs:/src
       - pgcerts:/dest
     command:
       - sh
       - -c
       - |
         set -e
-        cp /src/ca-cert.pem /src/server-cert.pem /src/server-key.pem /dest/
+        # A shell variable needs two dollar signs here: Compose interpolates the
+        # block before the shell ever sees it.
+        usable() {
+          [ -s "$$1/ca-cert.pem" ] && [ -s "$$1/server-cert.pem" ] && [ -s "$$1/server-key.pem" ]
+        }
+
+        if usable /src; then
+          echo "using the certificates provided in /src"
+          cp /src/ca-cert.pem /src/server-cert.pem /src/server-key.pem /dest/
+          [ -s /src/ca-key.pem ] && cp /src/ca-key.pem /dest/ || true
+        elif usable /dest; then
+          echo "reusing the certificate authority already in the pgcerts volume"
+          cp /dest/ca-cert.pem /dest/server-cert.pem /dest/server-key.pem /src/ || true
+          [ -s /dest/ca-key.pem ] && cp /dest/ca-key.pem /src/ || true
+        else
+          echo "no certificates — generating a development authority"
+          apk add --no-cache openssl >/dev/null
+          mkdir -p /src
+          cd /src
+          openssl genrsa -out ca-key.pem 4096
+          openssl req -new -x509 -nodes -days 3650 \
+            -key ca-key.pem -out ca-cert.pem \
+            -subj "/C=ID/O=Baitullah Journey Lab/CN=Baitullah Journey Lab CA" \
+            -addext "basicConstraints=critical,CA:TRUE" \
+            -addext "keyUsage=critical,keyCertSign,cRLSign"
+          openssl genrsa -out server-key.pem 2048
+          openssl req -new -key server-key.pem -out server-req.pem \
+            -subj "/C=ID/O=Baitullah Journey Lab/CN=postgres" \
+            -addext "subjectAltName=DNS:localhost,DNS:postgres,IP:127.0.0.1" \
+            -addext "basicConstraints=critical,CA:FALSE" \
+            -addext "keyUsage=critical,digitalSignature,keyEncipherment" \
+            -addext "extendedKeyUsage=serverAuth"
+          openssl x509 -req -in server-req.pem -days 3650 \
+            -CA ca-cert.pem -CAkey ca-key.pem -set_serial 01 \
+            -copy_extensions copy -out server-cert.pem
+          chmod 600 ca-key.pem server-key.pem
+          chmod 644 ca-cert.pem server-cert.pem
+          cp ca-cert.pem server-cert.pem server-key.pem ca-key.pem /dest/
+        fi
+
         chown -R postgres:postgres /dest
-        chmod 600 /dest/ca-key.pem /dest/server-key.pem 2>/dev/null || true
-        chmod 600 /dest/server-key.pem
         chmod 644 /dest/ca-cert.pem /dest/server-cert.pem
+        chmod 600 /dest/server-key.pem
+        [ -s /dest/ca-key.pem ] && chmod 600 /dest/ca-key.pem || true
         echo "certificates staged for postgres"
 
   postgres:
@@ -178,6 +222,8 @@ services:
     volumes:
       - pgcerts:/certs:ro
     depends_on:
+      cert-init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:

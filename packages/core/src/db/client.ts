@@ -2,7 +2,7 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Pool, type PoolConfig } from 'pg'
 import { getEnv, resolveEnvPath } from '../config/index'
 import { schema } from './schema'
-import { loadDatabaseSsl } from './tls'
+import { describeDatabaseTls, loadDatabaseSsl, type DatabaseTlsSummary } from './tls'
 
 export type Database = NodePgDatabase<typeof schema>
 
@@ -44,6 +44,20 @@ export function databasePoolConfig(
       keyFile: env.DATABASE_SSL_KEY_FILE ? resolveEnvPath(env.DATABASE_SSL_KEY_FILE) : undefined,
     }),
   }
+}
+
+/**
+ * The TLS summary for the environment this process was given, with PEM paths
+ * resolved the same way the pool resolves them. Exported so the boot log and
+ * `/ready` describe the policy identically.
+ */
+export function databaseTlsSummary(
+  env: Pick<ReturnType<typeof getEnv>, 'DATABASE_SSL_MODE' | 'DATABASE_SSL_CA_FILE'>,
+): DatabaseTlsSummary {
+  return describeDatabaseTls({
+    mode: env.DATABASE_SSL_MODE,
+    caFile: env.DATABASE_SSL_CA_FILE ? resolveEnvPath(env.DATABASE_SSL_CA_FILE) : undefined,
+  })
 }
 
 /**

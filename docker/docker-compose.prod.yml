@@ -18,18 +18,26 @@ services:
   # from a secret manager rather than a host directory; the ownership fix is the
   # same either way, because PostgreSQL refuses a group- or world-readable key.
   #
-  # `docker/postgres/certs/` is gitignored — it is generated per deployment — so
-  # a fresh clone has no certificates in it. Rather than failing with exit 1 on
-  # a missing `cp` source, this generates a CA and a server certificate when the
-  # directory is empty, and reuses whatever is already there otherwise. Put real
-  # certificates in `<compose dir>/postgres/certs/` and they win.
+  # Precedence, highest first:
+  #   1. `<compose dir>/postgres/certs/` — PEMs dropped there by an operator win.
+  #   2. the `pgcerts` volume — the CA the previous deploy created.
+  #   3. generate a new CA and server certificate.
+  #
+  # The volume is the source of truth, and that order matters: a Dokploy deploy
+  # clones the repository into a fresh directory, so `./postgres/certs` is empty
+  # while the volume still holds the CA many clients already trust. Generating a
+  # replacement CA in that situation is what produced
+  # `SELF_SIGNED_CERT_IN_CHAIN` — the volume was rewritten with a new CA, but
+  # postgres only reads its certificate at start, so the running server kept
+  # presenting the certificate of the old one and the API's CA no longer matched
+  # the chain. Reusing the volume makes a redeploy a no-op instead.
   cert-init:
     image: postgres:17-alpine
     user: '0:0'
     volumes:
-      # Read-write on purpose: generated certificates are written back here, so
-      # they survive a redeploy instead of being regenerated (and invalidating
-      # every client that cached the old CA).
+      # Read-write on purpose: the volume is where certificates live across
+      # deploys, and this directory is written back from it so an operator can
+      # see (and replace) what is in use.
       - ./postgres/certs:/src
       - pgcerts:/dest
     command:
@@ -38,15 +46,35 @@ services:
       - |
         set -e
         # Paths are literal: Compose interpolates anything written with a dollar
-        # sign in this block, so a shell variable would arrive empty. Double the
-        # dollar sign if one is ever needed.
-        if [ ! -s /src/ca-cert.pem ] || [ ! -s /src/server-cert.pem ] || [ ! -s /src/server-key.pem ]; then
-          echo "no usable certificates in /src — generating a CA and server certificate"
+        # sign in this block, so a shell variable must be written with two of
+        # them to reach the shell as one.
+        usable() {
+          [ -s "$$1/ca-cert.pem" ] && [ -s "$$1/server-cert.pem" ] && [ -s "$$1/server-key.pem" ]
+        }
+
+        if usable /src; then
+          echo "using the certificates provided in /src"
+          cp /src/ca-cert.pem /src/server-cert.pem /src/server-key.pem /dest/
+          [ -s /src/ca-key.pem ] && cp /src/ca-key.pem /dest/ || true
+        elif usable /dest; then
+          echo "reusing the certificate authority already in the pgcerts volume"
+          # Written back so an operator can inspect it from the host. A failure
+          # here is not fatal: the volume already has what postgres needs.
+          cp /dest/ca-cert.pem /dest/server-cert.pem /dest/server-key.pem /src/ || true
+          [ -s /dest/ca-key.pem ] && cp /dest/ca-key.pem /src/ || true
+        else
+          echo "no usable certificates in /src or the volume — generating a CA and server certificate"
           apk add --no-cache openssl >/dev/null
           mkdir -p /src
           cd /src
 
-          # Certificate authority, reused if only the server cert is missing.
+          # Keep an existing CA, and its key, even when only the server
+          # certificate is missing: replacing it would invalidate every client
+          # that already trusts it. The volume is therefore the fallback seed.
+          for f in ca-cert.pem ca-key.pem; do
+            if [ ! -s "$$f" ] && [ -s "/dest/$$f" ]; then cp "/dest/$$f" "$$f"; fi
+          done
+
           if [ ! -s ca-cert.pem ] || [ ! -s ca-key.pem ]; then
             openssl genrsa -out ca-key.pem 4096
             openssl req -new -x509 -nodes -days 3650 \
@@ -73,14 +101,26 @@ services:
           chmod 600 ca-key.pem server-key.pem
           chmod 644 ca-cert.pem server-cert.pem
           echo "-- server certificate created"
-        else
-          echo "using the certificates already present in /src"
+
+          cp ca-cert.pem server-cert.pem server-key.pem ca-key.pem /dest/
         fi
 
-        cp /src/ca-cert.pem /src/server-cert.pem /src/server-key.pem /dest/
         chown -R postgres:postgres /dest
-        chmod 600 /dest/server-key.pem
         chmod 644 /dest/ca-cert.pem /dest/server-cert.pem
+        # 600 on both keys: PostgreSQL refuses to start on a group- or
+        # world-readable key, and the CA key is the deployment's trust anchor.
+        chmod 600 /dest/server-key.pem
+        [ -s /dest/ca-key.pem ] && chmod 600 /dest/ca-key.pem || true
+
+        # The fingerprint of the CA the API will pin. When a deploy fails with
+        # SELF_SIGNED_CERT_IN_CHAIN, comparing these two lines against
+        #   openssl s_client -connect postgres:5432 -starttls postgres
+        # says immediately whether the server is presenting a certificate this
+        # CA did not sign.
+        if command -v openssl >/dev/null 2>&1; then
+          echo "CA     sha256: $$(openssl x509 -in /dest/ca-cert.pem -noout -fingerprint -sha256 | cut -d= -f2)"
+          echo "server sha256: $$(openssl x509 -in /dest/server-cert.pem -noout -fingerprint -sha256 | cut -d= -f2)"
+        fi
         echo "certificates staged for postgres"
 
   postgres:
@@ -230,6 +270,11 @@ services:
     volumes:
       - pgcerts:/certs:ro
     depends_on:
+      # The CA the API pins must exist before it starts. On a first deploy the
+      # volume is empty until cert-init fills it, and `readFileSync` on a missing
+      # CA is a crash with no useful message.
+      cert-init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:

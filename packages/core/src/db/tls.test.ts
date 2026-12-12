@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { databaseSslOptions, describeSslMode, loadDatabaseSsl } from './tls'
+import {
+  databaseSslOptions,
+  describeDatabaseTls,
+  describeSslMode,
+  loadDatabaseSsl,
+} from './tls'
 
 describe('databaseSslOptions', () => {
   it('returns false for disable, so node-postgres sends plaintext', () => {
@@ -69,5 +74,32 @@ describe('describeSslMode', () => {
     expect(describeSslMode('disable')).toContain('plaintext')
     expect(describeSslMode('require')).toContain('NOT verified')
     expect(describeSslMode('verify-full')).toContain('hostname verified')
+  })
+})
+
+describe('describeDatabaseTls', () => {
+  const caFile = new URL('../../test-fixtures/ca.pem', import.meta.url).pathname
+
+  it('reports the mode and its guarantee with no CA configured', () => {
+    expect(describeDatabaseTls({ mode: 'disable' })).toEqual({
+      mode: 'disable',
+      guarantee: 'plaintext (no TLS)',
+    })
+  })
+
+  it('fingerprints the pinned CA in the form openssl prints', () => {
+    const summary = describeDatabaseTls({ mode: 'verify-full', caFile })
+
+    expect(summary.caFile).toBe(caFile)
+    // The comparison an operator makes against `openssl x509 -fingerprint`:
+    // same separator, same case, so the two can be read side by side.
+    expect(summary.caFingerprint).toMatch(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/)
+  })
+
+  it('never throws on an unreadable CA, because it only describes', () => {
+    const summary = describeDatabaseTls({ mode: 'verify-full', caFile: '/nonexistent/ca.pem' })
+
+    expect(summary.caFile).toBe('/nonexistent/ca.pem')
+    expect(summary.caFingerprint).toBeUndefined()
   })
 })

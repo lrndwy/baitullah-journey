@@ -8,6 +8,7 @@ import {
   CORE_MIGRATIONS_DIR,
   corsOrigins,
   createLogger,
+  databaseTlsSummary,
   getEnv,
   isModuleEnabled,
   runMigrations,
@@ -22,6 +23,11 @@ import { DATABASE } from './platform/tokens'
 async function bootstrap(): Promise<void> {
   const env = getEnv()
   const logger = createLogger('bootstrap')
+
+  // Stated before anything can fail against the database: if the connection is
+  // rejected, the log already says which CA this process trusts and how strong
+  // the guarantee is, which is the pair of facts a TLS failure needs.
+  logger.info({ databaseTls: databaseTlsSummary(env) }, 'database TLS policy')
 
   const app = await NestFactory.create(AppModule, {
     logger: env.LOG_LEVEL === 'silent' ? false : ['error', 'warn', 'log'],
@@ -59,5 +65,19 @@ void bootstrap().catch((error: unknown) => {
   // Config and migration failures happen before the logger is configured, so
   // this is intentionally console: the process is about to die.
   console.error('API failed to start:', error)
+
+  // The one TLS failure whose code does not say what to do about it. It means
+  // the pinned CA is not the CA that signed the certificate the server is
+  // presenting — usually because a redeploy regenerated the CA while postgres,
+  // which only reads its certificate at start, kept serving the old one.
+  if ((error as { code?: string } | undefined)?.code === 'SELF_SIGNED_CERT_IN_CHAIN') {
+    console.error(
+      'hint: DATABASE_SSL_CA_FILE is not the CA that signed the server certificate. ' +
+        'If the certificates were regenerated on a redeploy, postgres is still serving the ' +
+        'previous one; recreate it so it reloads: ' +
+        'docker compose -f docker/docker-compose.prod.yml up -d --force-recreate cert-init postgres',
+    )
+  }
+
   process.exit(1)
 })

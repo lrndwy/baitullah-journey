@@ -1,3 +1,4 @@
+import { X509Certificate } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { ConnectionOptions } from 'node:tls'
 
@@ -115,4 +116,51 @@ export function describeSslMode(mode: DatabaseSslMode): string {
     case 'verify-full':
       return 'encrypted, certificate and hostname verified'
   }
+}
+
+export interface DatabaseTlsSummary {
+  mode: DatabaseSslMode
+  guarantee: string
+  /** The CA this process will trust, when one is configured. */
+  caFile?: string
+  /**
+   * SHA-256 of that CA, in the same `AA:BB:…` form as
+   * `openssl x509 -noout -fingerprint -sha256`.
+   *
+   * This is the number that makes `SELF_SIGNED_CERT_IN_CHAIN` diagnosable in
+   * one step: the error means the CA here is not the CA that signed the
+   * certificate the server presents, and comparing the two fingerprints proves
+   * it instead of leaving it as a guess. PostgreSQL only reads its certificate
+   * at start, so a deploy that regenerated the CA while the server kept running
+   * is the usual cause.
+   */
+  caFingerprint?: string
+}
+
+/**
+ * Describes the TLS policy actually in force, without opening a connection.
+ * Logged at boot so the operator can see which CA the process pinned; the same
+ * summary is what `/ready` reports for the live session.
+ */
+export function describeDatabaseTls(input: {
+  mode: DatabaseSslMode
+  caFile?: string
+}): DatabaseTlsSummary {
+  const summary: DatabaseTlsSummary = {
+    mode: input.mode,
+    guarantee: describeSslMode(input.mode),
+  }
+
+  if (!input.caFile) return summary
+  summary.caFile = input.caFile
+
+  try {
+    summary.caFingerprint = new X509Certificate(readFileSync(input.caFile)).fingerprint256
+  } catch {
+    // A missing or malformed CA is reported by `loadDatabaseSsl`, which is the
+    // function that has to refuse the connection. This one only describes, so
+    // it must never be the thing that throws.
+  }
+
+  return summary
 }

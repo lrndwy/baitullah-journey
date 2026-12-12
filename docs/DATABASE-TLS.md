@@ -91,18 +91,72 @@ rather than by the container's `postgres` user.
 ## Generating them automatically
 
 The `docker/docker-compose.prod.yml` stack does not require this step. Its
-`cert-init` service generates a CA and a server certificate into
-`<compose dir>/postgres/certs/` when that directory is empty, then stages them
-in the volume PostgreSQL reads. That directory is gitignored — it is generated
-per deployment — so a fresh clone never has certificates in it, and a `cp` from
-an empty directory is what used to fail the deploy with `exit 1`.
+`cert-init` service stages the PEMs PostgreSQL and the API use, in this order of
+precedence:
 
-Generation is idempotent: a second deploy finds the PEMs and reuses them, so the
-CA does not change under clients that already trust it. Drop your own
-`ca-cert.pem`, `server-cert.pem` and `server-key.pem` into that directory and
-they take precedence over generation. The server certificate's SAN must still
-include `postgres`, the name the API dials inside the compose network — under
-`verify-full` a certificate without it is rejected with
+1. `<compose dir>/postgres/certs/` — certificates dropped there by an operator
+   win, so a real CA from a secret manager can replace the generated one.
+2. the `pgcerts` volume — whatever the previous deploy created.
+3. generate a new CA and a server certificate.
+
+The volume is the source of truth, and that is not a detail. A Dokploy deploy
+clones the repository into a fresh directory, while the volume still holds the
+CA the deployment has been using — every client, and PostgreSQL's own
+certificate, was signed by it. Deciding "the directory is empty, so generate"
+is what produced this failure:
+
+```
+API failed to start: Error: self-signed certificate in certificate chain
+    at async runMigrations (…/packages/core/dist/db/migrate.js:19:5)
+{ code: 'SELF_SIGNED_CERT_IN_CHAIN' }
+```
+
+The CA in the volume was replaced, the API started with the new one — but
+PostgreSQL reads `ssl_cert_file` and `ssl_key_file` only when it starts, so the
+running server kept presenting the previous certificate. The chain no longer
+matched, and it would not have matched until postgres was recreated. Reusing the
+volume makes a redeploy a no-op instead: certificates change only when an
+operator changes them.
+
+Generation is idempotent, and a partial set is completed rather than replaced:
+if only the server certificate is missing, the existing CA — and its key — are
+kept, so clients that already trust it keep working. The CA key is now stored in
+the volume as well, which is what makes it recoverable after the clone directory
+is discarded.
+
+`cert-init` prints the SHA-256 fingerprint of the CA and of the server
+certificate it staged. That number is the fastest way to confirm the cause of a
+TLS failure:
+
+```bash
+docker compose -f docker/docker-compose.prod.yml logs cert-init
+# CA     sha256: EF:1D:2A:…
+# server sha256: EA:E5:1E:…
+
+docker compose -f docker/docker-compose.prod.yml exec postgres \
+  sh -c 'echo | openssl s_client -connect 127.0.0.1:5432 -starttls postgres 2>/dev/null \
+    | openssl x509 -noout -fingerprint -sha256'
+```
+
+If the second fingerprint is not the `server` one from the first, postgres is
+serving a certificate from a different CA — in practice, an older one:
+
+```bash
+docker compose -f docker/docker-compose.prod.yml up -d --force-recreate cert-init postgres
+docker compose -f docker/docker-compose.prod.yml up -d api
+```
+
+The API logs the same summary at boot, so the fingerprint it pinned is in the
+log even when the connection never succeeds:
+
+```json
+{"level":30,"name":"bootstrap","databaseTls":{"mode":"verify-full","guarantee":"encrypted, certificate and hostname verified","caFile":"/certs/ca-cert.pem","caFingerprint":"EF:1D:2A:…"},"msg":"database TLS policy"}
+```
+
+Replacing certificates on a running stack therefore needs postgres recreated
+(`--force-recreate postgres`), not just a redeploy. The server certificate's SAN
+must also include `postgres`, the name the API dials inside the compose network —
+under `verify-full` a certificate without it is rejected with
 `ERR_TLS_CERT_ALTNAME_INVALID`.
 
 ## Verifying it
