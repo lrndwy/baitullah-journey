@@ -22,6 +22,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
+    # The service container is a plain postgres:17-alpine with no certificates,
+    # so there is nothing for `verify-full` to verify against. The default is
+    # right for a deployment and wrong for a throwaway CI database.
+    env:
+      DATABASE_SSL_MODE: disable
+
     services:
       postgres:
         image: postgres:17-alpine
