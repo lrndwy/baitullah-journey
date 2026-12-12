@@ -231,6 +231,10 @@ services:
       LOGIN_VERIFICATION_TTL_SECONDS: ${LOGIN_VERIFICATION_TTL_SECONDS:-300}
       LOGIN_VERIFICATION_MAX_ATTEMPTS: ${LOGIN_VERIFICATION_MAX_ATTEMPTS:-5}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      # One hop in front: the web app's /api proxy. Without it every request
+      # arrives from the web container, so rate limits and the audit trail key
+      # on one address for the whole site.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
       AUTH_DEV_LOGIN: 'false'
 
       # ── Accounts and sign-in policy ─────────────────────────────────────────
@@ -261,7 +265,9 @@ services:
       # the schema default and would never match a real deployment.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      GOOGLE_CALLBACK_URL: ${GOOGLE_CALLBACK_URL:-${API_PUBLIC_URL}/api/auth/google/callback}
+      # The callback is a public URL the browser is redirected to, so it is a
+      # path on the web origin — the API itself is not reachable from outside.
+      GOOGLE_CALLBACK_URL: ${GOOGLE_CALLBACK_URL:-${WEB_ORIGIN}/api/auth/google/callback}
     # Not published to the host. The reverse proxy (Dokploy/Traefik, Caddy, ALB)
     # joins this network and dials `api:3000` directly; binding a host port would
     # let anything on the internet reach the API without going through it.
@@ -290,18 +296,12 @@ services:
       # See the note on the `api` build context above.
       context: ${BUILD_CONTEXT:-..}
       dockerfile: docker/web.Dockerfile
-      args:
-        # Fallback only. `API_PUBLIC_URL` below is what the browser actually
-        # uses, and it is read at container start — so the same image runs in
-        # staging and production without a rebuild.
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000}
     environment:
       NODE_ENV: production
       PORT: '3001'
-      # Server-side fetches (branding) must reach the API over the compose
-      # network; the browser-facing URL is injected into the page instead.
+      # The only address anyone has for the API. Browsers reach it through this
+      # app's /api proxy; nothing outside the compose network can dial it.
       API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:3000}
-      API_PUBLIC_URL: ${API_PUBLIC_URL:?set API_PUBLIC_URL to the browser-reachable API URL}
     # Same as `api`: internal only, reached as `web:3001` by the reverse proxy.
     expose:
       - '3001'

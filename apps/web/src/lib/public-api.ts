@@ -18,7 +18,7 @@ import type {
   TestimonialListResponse,
 } from '@app/contracts'
 import { cache } from 'react'
-import { apiPublicUrl, internalApiUrl } from './runtime-config'
+import { internalApiUrl } from './runtime-config'
 
 export type PublicDeparture = Departure & { itineraries: Itinerary[] }
 
@@ -35,19 +35,28 @@ type FetchOpts = {
   init?: RequestInit
 }
 
+/**
+ * Server-side reads dial the API over the compose network; anywhere a browser
+ * ends up issuing the request, the path stays on the web origin so the proxy in
+ * `app/api/[...path]` serves it. `''` is that same-origin base.
+ */
 function origin(server: boolean | undefined): string {
-  return server === false ? apiPublicUrl() : internalApiUrl()
+  return server === false ? '' : internalApiUrl()
 }
 
 function buildUrl(path: string, opts?: FetchOpts): string {
-  const url = new URL(path.startsWith('/') ? path : `/${path}`, `${origin(opts?.server)}/`)
+  const base = origin(opts?.server)
+  const search = new URLSearchParams()
   if (opts?.searchParams) {
     for (const [key, value] of Object.entries(opts.searchParams)) {
       if (value === undefined || value === null || value === '') continue
-      url.searchParams.set(key, String(value))
+      search.set(key, String(value))
     }
   }
-  return url.toString()
+
+  const query = search.toString()
+  const full = `${base}${path.startsWith('/') ? path : `/${path}`}`
+  return query ? `${full}?${query}` : full
 }
 
 async function publicGet<T>(path: string, opts?: FetchOpts): Promise<T | null> {
@@ -64,12 +73,15 @@ async function publicGet<T>(path: string, opts?: FetchOpts): Promise<T | null> {
   }
 }
 
-/** Absolute URL for stored assets that may be relative to the API origin. */
+/**
+ * A stored asset, as the browser requests it. Asset paths are served by the API
+ * and reached through the same-origin proxy, so no absolute origin is needed —
+ * which also stops a stale configured origin from breaking every image.
+ */
 export function mediaUrl(path: string | null | undefined): string | null {
   if (!path) return null
   if (/^(https?:|data:|blob:)/i.test(path)) return path
-  const base = apiPublicUrl().replace(/\/$/, '')
-  return path.startsWith('/') ? `${base}${path}` : `${base}/${path}`
+  return path.startsWith('/') ? path : `/${path}`
 }
 
 export const loadSiteSettings = cache(async (): Promise<SiteSettings | null> => {
@@ -187,7 +199,7 @@ export async function submitInquiry(input: CreateInquiryInput): Promise<
   { ok: true; inquiry: Inquiry } | { ok: false; message: string }
 > {
   try {
-    const response = await fetch(`${apiPublicUrl()}/api/public/inquiries`, {
+    const response = await fetch('/api/public/inquiries', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(input),

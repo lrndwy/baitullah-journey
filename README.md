@@ -382,12 +382,14 @@ Before going live:
 - [ ] `S3_ENDPOINT` (in-cluster) **and** `S3_PUBLIC_ENDPOINT` (browser-reachable)
       both set. Presigned URLs are signed against the public one; getting this
       wrong makes every upload fail in the browser and nowhere else.
-- [ ] `API_PUBLIC_URL` set to the browser-reachable API origin, and
-      `API_INTERNAL_URL` to the in-cluster one. Both are read at container
-      start, so the published image is configured, not rebuilt.
+- [ ] `API_INTERNAL_URL` set to the in-cluster address, and `TRUST_PROXY=1`
+      so rate limits and the audit trail key on the visitor rather than on the
+      web container. The API itself needs no public URL: browsers reach it only
+      through the web app's `/api` proxy.
 - [ ] Copy backups off the object bucket. A backup on the disk that failed is
       not a backup.
-- [ ] Terminate TLS in front of `web` and `api` (Caddy, Traefik, an ALB).
+- [ ] Terminate TLS in front of `web` only. Publish no route and no host port
+      for `api`; the web app proxies to it over the internal network.
 - [ ] Back up Postgres, and decide the audit-log retention job.
 - [ ] Grant the application role `SELECT, INSERT` only on `audit.audit_logs` —
       the trail is append-only by intent, so make it append-only by grant.
@@ -399,18 +401,17 @@ at container start, so one tag runs in staging and production unchanged.
 
 | Variable | Read by | Why it is not a build argument |
 |---|---|---|
-| `API_PUBLIC_URL` | the Next server, per request | injected into the page for the browser; `NEXT_PUBLIC_*` would freeze it at build time |
-| `API_INTERNAL_URL` | the Next server | server-side fetches use the in-cluster service name, which the browser cannot resolve |
+| `API_INTERNAL_URL` | the Next server | the only address the API has; the browser cannot resolve it, and must not |
 | `PORT` | both images | the default is baked in; the environment overrides it |
 | everything else | the API | validated once at boot by `packages/core/src/config/env.ts` |
 
-`NEXT_PUBLIC_API_URL` still exists, but only as the fallback for a container
-started with no configuration at all. It is never what decides where a deployed
-browser sends its requests.
+There is no browser-facing API origin, and no `NEXT_PUBLIC_API_URL`: the browser
+calls `/api/*` on its own origin, and `apps/web/src/app/api/[...path]/route.ts`
+forwards it to `API_INTERNAL_URL`. That is what keeps the backend off the
+internet — it has no route and no published port.
 
 ```bash
 docker run -p 3001:3001 \
-  -e API_PUBLIC_URL=https://api.example.com \
   -e API_INTERNAL_URL=http://api:3000 \
   ghcr.io/<owner>/<repo>-web:latest
 ```
@@ -426,9 +427,9 @@ docker run -p 3001:3001 \
   as `<repo>-api` and `<repo>-web`;
 - tags: `edge` on `main`, plus an immutable `sha-<short>` on every build. A
   `v1.2.3` tag also produces `1.2.3`, `1.2` and `latest`;
-- the API origin is **not** a build argument: the web image reads
-  `API_PUBLIC_URL` at container start and injects it into the page, so the
-  published tag is configured rather than rebuilt (see above).
+- the API origin is **not** a build argument and not in the bundle at all: the
+  web image reads `API_INTERNAL_URL` at container start, so the published tag is
+  configured rather than rebuilt (see above).
 
 ```bash
 docker pull ghcr.io/<owner>/<repo>-api:edge

@@ -1,5 +1,4 @@
 import type { TokenResponse } from '@app/contracts'
-import { apiPublicUrl } from './runtime-config'
 
 /**
  * The access token lives in memory only — never in localStorage or a
@@ -47,7 +46,7 @@ export async function refreshSession(): Promise<TokenResponse | null> {
 
   tokenStore.refreshInFlight = (async () => {
     try {
-      const response = await fetch(`${apiPublicUrl()}/api/auth/refresh`, {
+      const response = await fetch('/api/auth/refresh', {
         method: 'POST',
         credentials: 'include',
         headers: { 'content-type': 'application/json' },
@@ -80,7 +79,9 @@ export function clearSession(): void {
  */
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const send = (token: string | null) =>
-    fetch(`${apiPublicUrl()}${path}`, {
+    // Same-origin: `app/api/[...path]/route.ts` proxies to the API, which has
+    // no public address of its own.
+    fetch(path, {
       ...init,
       credentials: 'include',
       headers: {

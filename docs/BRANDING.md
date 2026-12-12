@@ -105,7 +105,7 @@ Server-side fetches need a different base URL than the browser:
 
 | Variable | Used by | Value inside Docker |
 |---|---|---|
-| `NEXT_PUBLIC_API_URL` | the browser, baked in at build time | `http://localhost:3000` |
+| `API_INTERNAL_URL` | the Next server (logo and favicon paths stay same-origin) | `http://localhost:3000` |
 | `API_INTERNAL_URL` | the Next server | `http://api:3000` (the compose service name) |
 
 Getting this wrong is invisible locally and breaks branding in a container.

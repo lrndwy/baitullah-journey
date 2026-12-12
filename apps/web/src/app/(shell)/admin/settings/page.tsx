@@ -20,7 +20,6 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { apiFetch, ApiError } from '@/lib/api'
-import { apiPublicUrl } from '@/lib/runtime-config'
 import { uploadImage } from '@/lib/image-upload'
 import { useSession } from '@/lib/session'
 
@@ -71,7 +70,7 @@ export default function SettingsPage() {
   const previewUrl = (slot: AssetSlot): string | null => {
     const path = slot === 'logo' ? settings?.logoUrl : settings?.faviconUrl
     if (!path) return null
-    return `${apiPublicUrl()}${path}?v=${encodeURIComponent(settings?.updatedAt ?? '0')}`
+    return `${path}?v=${encodeURIComponent(settings?.updatedAt ?? '0')}`
   }
 
   async function savePatch(payload: UpdateSettingsInput, setSaving: (value: boolean) => void) {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { devLoginEnabled, loadEnv, resetEnvCache } from './env'
+import { devLoginEnabled, loadEnv, resetEnvCache, trustProxySetting } from './env'
 import { isModuleEnabled } from './env'
 
 const REQUIRED = {
@@ -27,6 +27,7 @@ const MANAGED_KEYS = [
   'MODULES_DISABLED',
   'AUTH_DEV_LOGIN',
   'NODE_ENV',
+  'TRUST_PROXY',
 ]
 
 describe('loadEnv', () => {
@@ -110,5 +111,29 @@ describe('devLoginEnabled', () => {
   it('is off by default', () => {
     withEnv()
     expect(devLoginEnabled()).toBe(false)
+  })
+})
+describe('trustProxySetting', () => {
+  afterEach(() => clearEnv(['TRUST_PROXY']))
+
+  it('returns nothing by default, so the socket address is the client', () => {
+    withEnv()
+    expect(trustProxySetting()).toBeUndefined()
+  })
+
+  it('reads a hop count, which is what a deployment should use', () => {
+    withEnv({ TRUST_PROXY: '2' })
+    expect(trustProxySetting()).toBe(2)
+  })
+
+  it('passes a named range through for Express to interpret', () => {
+    withEnv({ TRUST_PROXY: 'loopback' })
+    expect(trustProxySetting()).toBe('loopback')
+  })
+
+  it('does not turn `false` into a truthy string', () => {
+    // An explicit opt-out must behave like the default, not like `trust all`.
+    withEnv({ TRUST_PROXY: 'false' })
+    expect(trustProxySetting()).toBeUndefined()
   })
 })

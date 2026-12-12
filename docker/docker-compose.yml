@@ -205,6 +205,8 @@ services:
       # environment explicitly turns it off.
       LOGIN_VERIFICATION_ENABLED: ${LOGIN_VERIFICATION_ENABLED:-true}
       LOG_LEVEL: debug
+      # Dev runs the same /api proxy, so the same hop count applies.
+      TRUST_PROXY: ${TRUST_PROXY:-1}
       # Module switches, e.g. `MODULES_DISABLED=users docker compose up -d api`
       MODULES_ENABLED: ${MODULES_ENABLED:-}
       MODULES_DISABLED: ${MODULES_DISABLED:-}
@@ -240,18 +242,12 @@ services:
     build:
       context: ..
       dockerfile: docker/web.Dockerfile
-      args:
-        # Fallback only: the browser-facing origin is read from the environment
-        # at container start (`API_PUBLIC_URL`), so changing it needs a restart,
-        # not a rebuild.
-        NEXT_PUBLIC_API_URL: http://localhost:3000
     environment:
       NODE_ENV: production
       PORT: '3001'
-      # Server-side fetches (branding) must reach the API over the compose
-      # network; the browser-facing URL is injected into the page instead.
+      # The only address anyone has for the API. Browsers reach it through this
+      # app's /api proxy; nothing outside the compose network can dial it.
       API_INTERNAL_URL: http://api:3000
-      API_PUBLIC_URL: ${API_PUBLIC_URL:-http://localhost:3000}
     ports:
       - '3001:3001'
     depends_on:

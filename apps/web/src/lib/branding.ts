@@ -1,10 +1,14 @@
 import type { SiteSettings } from '@app/contracts'
 import { cache } from 'react'
-import { apiPublicUrl, internalApiUrl } from './runtime-config'
+import { internalApiUrl } from './runtime-config'
 
 export interface Branding {
   siteName: string
-  /** Absolute URL for the browser, or null when nothing has been uploaded. */
+  /**
+   * Same-origin path for the browser, or null when nothing has been uploaded.
+   * Absolute URLs are resolved through the web's `/api` proxy, so a stored path
+   * never needs to know where the API lives.
+   */
   logoUrl: string | null
   faviconUrl: string | null
 }
@@ -39,8 +43,8 @@ export const loadBranding = cache(async (): Promise<Branding> => {
 
     return {
       siteName: settings.siteName || DEFAULT_BRANDING.siteName,
-      logoUrl: settings.logoUrl ? `${apiPublicUrl()}${settings.logoUrl}` : null,
-      faviconUrl: settings.faviconUrl ? `${apiPublicUrl()}${settings.faviconUrl}` : null,
+      logoUrl: settings.logoUrl ?? null,
+      faviconUrl: settings.faviconUrl ?? null,
     }
   } catch {
     return DEFAULT_BRANDING

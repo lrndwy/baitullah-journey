@@ -96,9 +96,10 @@ POSTGRES_DB=app
 JWT_ACCESS_SECRET=<openssl rand -base64 48>
 JWT_REFRESH_SECRET=<openssl rand -base64 48>
 
-# ── Public URLs (the addresses the browser uses) ──────────────────────────────
+# ── Public URL ────────────────────────────────────────────────────────────────
+# Only the web app has one. The API is internal: browsers reach it through
+# /api/* on this origin, which the web app proxies (see step 4, `web`).
 WEB_ORIGIN=https://app.example.com
-API_PUBLIC_URL=https://api.example.com
 
 # ── Object storage ────────────────────────────────────────────────────────────
 S3_ACCESS_KEY_ID=rustfsadmin
@@ -162,14 +163,20 @@ REDIS_URL=redis://<redis-service-name>:6379
 JWT_ACCESS_SECRET=${{project.JWT_ACCESS_SECRET}}
 JWT_REFRESH_SECRET=${{project.JWT_REFRESH_SECRET}}
 
-# Browser-facing: CORS is an exact-origin allow-list, so this must match the
-# web origin character for character, including the scheme.
+# The web origin. Still exact match character for character, including scheme.
 WEB_ORIGIN=${{project.WEB_ORIGIN}}
 CORS_ORIGINS=
 
+# One hop in front of the API: the web app's /api proxy. Without this every
+# request arrives from the web container, so rate limits throttle the whole
+# site as one client and the audit trail names the proxy instead of the actor.
+TRUST_PROXY=1
+
 GOOGLE_CLIENT_ID=${{project.GOOGLE_CLIENT_ID}}
 GOOGLE_CLIENT_SECRET=${{project.GOOGLE_CLIENT_SECRET}}
-GOOGLE_CALLBACK_URL=https://api.example.com/api/auth/google/callback
+# A public URL, so it is a path on the web origin — the API itself is not
+# reachable from outside. Register this exact URI in the Google console.
+GOOGLE_CALLBACK_URL=https://app.example.com/api/auth/google/callback
 
 # Object storage: one address for the API, one for the browser. Same bucket.
 S3_ENDPOINT=http://<rustfs-service-name>:9000
@@ -206,16 +213,16 @@ Postgres first.
 NODE_ENV=production
 PORT=3001
 
-# Where the browser sends its requests. Read at container start and injected
-# into the page — this is why changing it needs a restart, not a rebuild.
-API_PUBLIC_URL=${{project.API_PUBLIC_URL}}
-
-# Where the Next server itself reaches the API. The browser cannot resolve this
-# one, which is exactly why it is separate.
+# The only address the API has. The browser calls /api/* on this app's own
+# origin, and the Next server forwards each request here over the project
+# network. Read at container start, so changing it is a restart, not a rebuild.
 API_INTERNAL_URL=http://<api-service-name>:3000
 ```
 
-Domain: `app.example.com` → container port **3001**.
+Domain: `app.example.com` → container port **3001**. This is the **only** public
+domain in the stack. Do not add one for `api`: it has no route, and the `api`
+service publishes no host port (see step 4b — the API must still share a network
+with `web`, because that is now the only way in).
 
 The web service needs no ordering relative to the API: the branding lookup has a
 3-second timeout and falls back to defaults, so a web container that starts
@@ -403,6 +410,51 @@ attention, and the log line names it.
 
 ---
 
+## 4d. The API has no public route
+
+The API is reachable only through the web app. Browsers call `/api/*` on the web
+origin, and `apps/web/src/app/api/[...path]/route.ts` forwards the request to
+`API_INTERNAL_URL` from inside the web container:
+
+```
+browser → app.example.com/api/*  →  [Next proxy]  →  api:3000 (project network)
+```
+
+What that requires, and why each part matters:
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| Domain on the `api` service | **none** | A domain is a route from the internet. Remove it (or never add one). |
+| Published host port for `api` | **none** | The composed stacks only `expose` 3000; a `ports:` mapping would bypass the proxy. |
+| `API_INTERNAL_URL` on `web` | `http://<api-service-name>:3000` | The only address the API has. |
+| `TRUST_PROXY` on `api` | `1` | So the forwarded client address is what rate limits, login lockout and the audit trail use. |
+
+There is nothing left to configure in the browser: no `API_PUBLIC_URL`, no
+`NEXT_PUBLIC_API_URL`, and no API hostname for CORS to allow. Requests from the
+browser are same-origin, so the refresh cookie is stored against
+`app.example.com` and travels with every `/api/auth` call automatically.
+
+Consequences worth knowing:
+
+- **`/health` and `/ready` are not proxied.** They live outside `/api` and are
+  deliberately not exposed. Probe them from the host:
+  `docker exec <api-container> node -e "fetch('http://127.0.0.1:3000/ready').then(r=>r.text()).then(console.log)"`.
+- **Presigned uploads still go straight to the object store**, not through the
+  proxy. That is a separate service with its own public endpoint
+  (`S3_PUBLIC_ENDPOINT`), unchanged by this.
+- **Monitoring must reach the API from inside the project.** The proxy answers
+  `502` with `{"error":{"code":"api_unreachable"}}` when it cannot — that is the
+  signal to look at the `api` container, not the web app.
+
+Verify it from outside the host — this should fail, and that is the point:
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' https://api.example.com/api/settings   # connection refused / DNS failure
+curl -sS https://app.example.com/api/settings | head -c 80                        # 200 with settings
+```
+
+---
+
 ## 5. Order of operations
 
 Dokploy has no `depends_on` between separate services, so create them in
@@ -539,4 +591,4 @@ storage is misconfigured.
 | Build fails with `fatal: could not open …/code/.git/objects/pack/tmp_pack_…: No such file or directory` | The clone itself failed, usually a full disk (`df -h /etc/dokploy`) or two deploys racing on the same `code/` directory. Delete the clone (`rm -rf /etc/dokploy/compose/<app>/code`) and redeploy; the build context is now ~2 MB, so a nearly-full disk is far less likely to kill it. |
 | `service "cert-init" didn't complete successfully: exit 1`, and every other service is skipped | `docker/postgres/certs/` is gitignored, so the clone has no certificates and `cp` had nothing to copy. The stack now generates them on the first deploy (see [DATABASE-TLS](../DATABASE-TLS.md#generating-them-automatically)) and reuses them after that. If it still fails, check that `<compose dir>/postgres/` is writable by root and that the host can reach the Alpine package index — generation runs `apk add openssl`. |
 | API exits with `SELF_SIGNED_CERT_IN_CHAIN` while running migrations | The CA the API pins (`DATABASE_SSL_CA_FILE`, mounted from the `pgcerts` volume) is not the CA that signed the certificate postgres is presenting. Almost always a CA regenerated by a redeploy while postgres — which reads its certificate only at start — kept serving the previous one. `cert-init` now reuses the volume instead of generating a new CA and prints both fingerprints: compare the `server` line against `openssl s_client -connect 127.0.0.1:5432 -starttls postgres` inside the postgres container, then recreate the server so it reloads (`up -d --force-recreate cert-init postgres`) and bring `api` up again. If the fingerprints do match, check that `DATABASE_URL` carries no `sslmode=` parameter: `pg` lets the URL win over the configured `ssl` object, which silently discards the pinned CA. |
-| Every request from the browser 401s | `NEXT_PUBLIC_API_URL` was baked at build time, but `API_PUBLIC_URL` is what matters at runtime — confirm the page source contains `window.__APP_CONFIG__` with the right origin. |
+| Every request from the browser 401s | The browser is talking to the API without going through the proxy — check for a stale `API_PUBLIC_URL`/`NEXT_PUBLIC_API_URL` left in a service's environment, and that requests hit `https://app.example.com/api/...` rather than an API hostname — confirm the page source contains `window.__APP_CONFIG__` with the right origin. |

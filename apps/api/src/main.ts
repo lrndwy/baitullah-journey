@@ -1,6 +1,7 @@
 import 'reflect-metadata'
 import './bootstrap-env'
 import { NestFactory } from '@nestjs/core'
+import type { NestExpressApplication } from '@nestjs/platform-express'
 import compression from 'compression'
 import cookieParser from 'cookie-parser'
 import helmet from 'helmet'
@@ -12,6 +13,7 @@ import {
   getEnv,
   isModuleEnabled,
   runMigrations,
+  trustProxySetting,
   type DatabaseHandle,
   type MigrationSource,
 } from '@app/core'
@@ -29,11 +31,21 @@ async function bootstrap(): Promise<void> {
   // the guarantee is, which is the pair of facts a TLS failure needs.
   logger.info({ databaseTls: databaseTlsSummary(env) }, 'database TLS policy')
 
-  const app = await NestFactory.create(AppModule, {
+  // Typed as Express, not the generic `INestApplication`: setting the proxy
+  // policy is an Express concern and the generic interface does not expose it.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: env.LOG_LEVEL === 'silent' ? false : ['error', 'warn', 'log'],
   })
 
   app.use(requestContext)
+  // Announced before the first request can depend on it. Behind the web app's
+  // `/api` proxy the socket address is the proxy, so without this the rate
+  // limiter and the audit trail would both see one client for the whole site.
+  const trustProxy = trustProxySetting()
+  if (trustProxy !== undefined) {
+    app.set('trust proxy', trustProxy)
+    logger.info({ trustProxy }, 'proxy hops trusted for the client address')
+  }
   app.use(helmet())
   app.use(compression())
   app.use(cookieParser())

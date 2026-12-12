@@ -65,6 +65,22 @@ const EnvSchema = z.object({
   MODULES_DISABLED: z.string().default(''),
 
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  /**
+   * How many proxies in front of the API are trusted to have set
+   * `X-Forwarded-For`, in the form `app.set('trust proxy', …)` accepts.
+   *
+   * Empty by default, which means the socket address is the client. That is
+   * correct for a direct connection and wrong behind a proxy: when the only
+   * route in is the web app's `/api` proxy, every request would otherwise
+   * arrive from the web container — one address for every visitor, so the rate
+   * limiter would throttle the site as a whole and the audit trail would name
+   * the proxy instead of the actor. The composed stacks set `1`, because exactly
+   * one hop (that proxy) sits in front.
+   *
+   * A number is deliberately required instead of `true`: trusting every hop
+   * lets any client pick its own address by sending the header itself.
+   */
+  TRUST_PROXY: z.string().default(''),
   AUDIT_ENABLED: z.string().default('true').transform(boolFlag),
 
   RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
@@ -203,6 +219,23 @@ export function isModuleEnabled(name: string, core = false): boolean {
 export function corsOrigins(): string[] {
   const env = getEnv()
   return [...new Set([env.WEB_ORIGIN, ...parseCsv(env.CORS_ORIGINS)])]
+}
+
+/**
+ * The `trust proxy` value Express should be given, or `undefined` when the
+ * address must come from the socket.
+ *
+ * `TRUST_PROXY=1` (a hop count) is the shape a deployment should use; `true` is
+ * passed through as a boolean for an operator who really means it, and any other
+ * string — `loopback`, a subnet — reaches Express unchanged.
+ */
+export function trustProxySetting(): number | boolean | string | undefined {
+  const raw = getEnv().TRUST_PROXY.trim()
+  if (raw === '') return undefined
+  if (raw === 'true') return true
+  if (raw === 'false') return undefined
+  if (/^\d+$/.test(raw)) return Number(raw)
+  return raw
 }
 
 export const REFRESH_COOKIE_NAME = 'app_refresh'

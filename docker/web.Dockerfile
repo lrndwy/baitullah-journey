@@ -1,12 +1,11 @@
 # syntax=docker/dockerfile:1
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Web image. `NEXT_PUBLIC_*` is inlined into the client bundle at build time, so
-# the API origin cannot be changed by a build argument. Instead the *server*
-# reads `API_PUBLIC_URL` at start and injects it into the page (see
-# `apps/web/src/lib/runtime-config.ts`), which makes one image portable across
-# environments. `NEXT_PUBLIC_API_URL` here is only the fallback used when a
-# container starts with no configuration at all.
+# Web image. There is no browser-facing API origin to bake in or inject: the
+# browser always calls this app's own `/api/*`, and the Next server forwards it
+# to the API over the compose network (`apps/web/src/app/api/[...path]`). The one
+# address that varies per environment — `API_INTERNAL_URL` — is read at container
+# start, so one image runs anywhere.
 # ─────────────────────────────────────────────────────────────────────────────
 FROM node:22-alpine AS base
 ENV PNPM_HOME=/pnpm
@@ -23,8 +22,6 @@ COPY packages/contracts/package.json packages/contracts/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 
 FROM deps AS build
-ARG NEXT_PUBLIC_API_URL=http://localhost:3000
-ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY . .
 RUN pnpm --filter @app/web... build

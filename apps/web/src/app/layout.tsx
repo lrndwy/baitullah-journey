@@ -7,7 +7,6 @@ import { ThemeProvider } from '@/components/theme-provider'
 import { cn } from '@/lib/utils'
 import { BRAND } from '@/lib/landing-content'
 import { loadBranding } from '@/lib/branding'
-import { apiPublicUrl } from '@/lib/runtime-config'
 import { SessionProvider } from '@/lib/session'
 import './globals.css'
 
@@ -24,18 +23,6 @@ const playfair = Playfair_Display({
   display: 'swap',
   style: ['normal', 'italic'],
 })
-
-/**
- * The API origin is resolved per request and handed to the client bundle here.
- * Baking it in at build time would mean one image per environment; this keeps
- * the image portable (`docker run -e API_PUBLIC_URL=…`) at the cost of one
- * inline script. `<` is escaped so a value containing `</script>` cannot break
- * out of the tag.
- */
-function RuntimeConfigScript(): ReactNode {
-  const config = JSON.stringify({ apiPublicUrl: apiPublicUrl() }).replace(/</g, '\\u003c')
-  return <script dangerouslySetInnerHTML={{ __html: `window.__APP_CONFIG__=${config}` }} />
-}
 
 /**
  * The tab title and favicon come from the settings module, so renaming the site
@@ -57,9 +44,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 
   return (
     <html lang="id" suppressHydrationWarning className={cn('font-sans', inter.variable, playfair.variable)}>
-      <head>
-        <RuntimeConfigScript />
-      </head>
       <body className="min-h-svh">
         <ThemeProvider
           attribute="class"
