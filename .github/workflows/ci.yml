@@ -208,14 +208,17 @@ jobs:
 
       # One image, two configurations: if this fails, the web image still bakes
       # the API origin in at build time.
-      - name: The web image reads its API origin at start
+      # The web image is configured at start, not at build. Two things are
+      # asserted: the page is served, and `/api/*` is proxied to the address the
+      # container was given. A port nothing listens on is used on purpose —
+      # reaching it (and failing with the proxy's own 502) is what proves the
+      # variable was read rather than baked in.
+      - name: The web image proxies /api to the configured API
         run: |
           WEB_URL=http://localhost:3001
-          ORIGIN=api.example.test:9999
           docker run -d --name web-runtime --network host \
             -e PORT=3001 \
-            -e API_INTERNAL_URL=http://localhost:3000 \
-            -e API_PUBLIC_URL=http://$ORIGIN \
+            -e API_INTERNAL_URL=http://127.0.0.1:3999 \
             app-web:ci
           for _ in $(seq 1 60); do
             if curl -fsS "$WEB_URL/uhuyorangsenang" >/dev/null 2>&1; then
@@ -223,8 +226,20 @@ jobs:
             fi
             sleep 2
           done
-          curl -fsS "$WEB_URL/uhuyorangsenang" | grep -q "$ORIGIN" \
-            || { echo "API origin missing from the served HTML"; \
+          curl -fsS "$WEB_URL/uhuyorangsenang" >/dev/null \
+            || { echo "The web image did not serve a page"; \
+                 docker logs web-runtime; exit 1; }
+
+          # Proxied, and the failure is the proxy's: `api_unreachable` means the
+          # handler ran and could not dial API_INTERNAL_URL.
+          body=$(curl -s "$WEB_URL/api/settings")
+          echo "$body" | grep -q '"api_unreachable"' \
+            || { echo "The /api proxy did not report api_unreachable: $body"; \
+                 docker logs web-runtime; exit 1; }
+
+          # And the response carries the security headers the middleware sets.
+          curl -sI "$WEB_URL/uhuyorangsenang" | grep -qi '^content-security-policy:' \
+            || { echo "No Content-Security-Policy on the page"; \
                  docker logs web-runtime; exit 1; }
 
       - name: Container logs
