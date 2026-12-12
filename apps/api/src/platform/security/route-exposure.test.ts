@@ -24,7 +24,6 @@ import { IS_PUBLIC_KEY, REQUIRED_PERMISSIONS_KEY } from './decorators'
 
 /** Reachable with no session at all. */
 const PUBLIC_ROUTES = [
-  'GET /_meta/modules',
   'GET /_meta/password-policy',
   'GET /health',
   'GET /public/articles',
@@ -57,6 +56,7 @@ const PUBLIC_ROUTES = [
  */
 const SESSION_ONLY_ROUTES = [
   'DELETE /profile/me/avatar',
+  'GET /_meta/modules',
   'GET /_meta/navigation',
   'GET /_meta/permissions',
   'GET /auth/me',

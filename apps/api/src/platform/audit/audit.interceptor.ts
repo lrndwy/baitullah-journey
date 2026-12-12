@@ -59,7 +59,10 @@ export class AuditInterceptor implements NestInterceptor {
         status,
         metadata: {
           method: request.method,
-          path: request.originalUrl,
+          // Without the query string: a search for a customer's email would
+          // otherwise be written into the trail verbatim, and the trail is kept
+          // far longer than the search was useful.
+          path: request.originalUrl.split('?')[0],
           // A failure with no reason is a dead end for whoever investigates it.
           ...(error === undefined ? {} : { error: describeFailure(error) }),
         },

@@ -2,7 +2,7 @@ import './bootstrap-env'
 import { createDatabase, getEnv, isModuleEnabled, runMigrations, type MigrationSource } from '@app/core'
 import { moduleDescriptors } from './modules/index'
 import { packagesManifest } from './modules/packages/packages.manifest'
-import { readCatalogueState, seedDemoCatalogue } from './modules/packages/seed-demo'
+import { readCatalogueState, seedDemoCatalogue } from './demo/seed'
 
 /**
  * Loads the demo catalogue without starting the API.

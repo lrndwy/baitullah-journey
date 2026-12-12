@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { Inject, Injectable, type Logger } from '@nestjs/common'
 import { getTableConfig, type PgTable } from 'drizzle-orm/pg-core'
@@ -36,12 +36,24 @@ import {
   BACKUP_FORMAT_VERSION,
   FILES_PREFIX,
   VOLATILE_TABLES,
+  validateManifest,
   type BackupManifestFile,
 } from './backup.manifest'
 import { backups } from './backup.schema'
 
 /** Rows per INSERT statement: large enough to be fast, small enough to bind. */
 const INSERT_BATCH = 500
+
+/**
+ * A backup archive is uploaded by an administrator, which makes it untrusted
+ * input: everything below that touches one is written for that assumption.
+ *
+ * 1 GiB is generous for a catalogue this size and small enough that reading it
+ * into memory (the object store returns a Buffer) cannot take the process down
+ * on its own.
+ */
+const MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024
+
 
 /** Long enough for a large archive on a slow link. */
 const UPLOAD_TTL_SECONDS = 3600
@@ -344,10 +356,27 @@ export class BackupService {
   private async extractArchive(
     archive: Buffer,
   ): Promise<{ workDir: string; manifest: BackupManifestFile }> {
+    if (archive.byteLength > MAX_ARCHIVE_BYTES) {
+      throw new BadRequestError(
+        `That archive is ${Math.round(archive.byteLength / 1024 / 1024)} MB; the limit is ${MAX_ARCHIVE_BYTES / 1024 / 1024} MB`,
+      )
+    }
+
     const workDir = await mkdtemp(join(tmpdir(), 'backup-read-'))
     const archivePath = join(workDir, 'archive.tar.gz')
     await writeFile(archivePath, archive)
-    await tar.extract({ file: archivePath, cwd: workDir })
+
+    // `filter` keeps the extraction to the two entry types a backup contains.
+    // A symlink or device node in the archive is what turns extraction into a
+    // write outside `workDir`, and node-tar's protections have had holes; this
+    // refuses the entry instead of relying on them. `preservePaths` is stated
+    // rather than defaulted so the guarantee is visible where it is relied on.
+    await tar.extract({
+      file: archivePath,
+      cwd: workDir,
+      preservePaths: false,
+      filter: (_path, entry) => entry.type === 'File' || entry.type === 'Directory',
+    })
 
     let manifest: BackupManifestFile
     try {
@@ -362,6 +391,13 @@ export class BackupService {
       throw new BadRequestError(
         `Archive format ${manifest.formatVersion} is not supported (expected ${BACKUP_FORMAT_VERSION})`,
       )
+    }
+
+    try {
+      validateManifest(manifest, this.resolvedTables())
+    } catch (error) {
+      await rm(workDir, { recursive: true, force: true })
+      throw error
     }
 
     return { workDir, manifest }
@@ -589,7 +625,17 @@ function chunk<T>(items: T[], size: number): T[][] {
 }
 
 async function readRows(workDir: string, dataFile: string): Promise<Record<string, unknown>[]> {
-  const contents = await readFile(join(workDir, dataFile), 'utf8')
+  // Resolved and checked rather than joined: `join` happily walks out of the
+  // directory with `..`, and the name comes from the archive.
+  const base = resolve(workDir)
+  const target = resolve(base, dataFile)
+  const rel = relative(base, target)
+
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
+    throw new BadRequestError(`That archive refers to a file outside itself: ${dataFile}`)
+  }
+
+  const contents = await readFile(target, 'utf8')
   return contents
     .split('\n')
     .filter((line) => line.trim().length > 0)

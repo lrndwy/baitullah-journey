@@ -33,7 +33,11 @@ export class TokenService {
     const expiresAt = new Date(Date.now() + this.env.JWT_ACCESS_TTL_SECONDS * 1000)
     const token = await this.jwt.signAsync(
       { sub: userId, sid: sessionId, email } satisfies AccessTokenClaims,
-      { secret: this.env.JWT_ACCESS_SECRET, expiresIn: this.env.JWT_ACCESS_TTL_SECONDS },
+      {
+        secret: this.env.JWT_ACCESS_SECRET,
+        expiresIn: this.env.JWT_ACCESS_TTL_SECONDS,
+        algorithm: 'HS256',
+      },
     )
     return { token, expiresAt }
   }
@@ -42,6 +46,10 @@ export class TokenService {
     try {
       const claims = await this.jwt.verifyAsync<AccessTokenClaims>(token, {
         secret: this.env.JWT_ACCESS_SECRET,
+        // Pinned rather than inferred from the token's header. With a symmetric
+        // secret the `alg: none` / RS256 confusion attacks do not apply, but the
+        // header is attacker-controlled input and this costs nothing.
+        algorithms: ['HS256'],
       })
       if (!claims.sub || !claims.sid) throw new Error('token is missing required claims')
       return claims

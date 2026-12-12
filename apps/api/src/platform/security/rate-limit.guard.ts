@@ -1,8 +1,10 @@
 import { Inject, Injectable, type Logger } from '@nestjs/common'
+import { Reflector } from '@nestjs/core'
 import { consumeRateLimit, RateLimitError, type Env, type RedisClient } from '@app/core'
 import type { Request } from 'express'
 import type { CanActivate, ExecutionContext } from '@nestjs/common'
 import { APP_ENV, LOGGER, REDIS } from '../tokens'
+import { RATE_LIMIT_KEY } from './decorators'
 
 /**
  * Fixed-window limiter backed by Redis, so one budget is shared across every
@@ -19,6 +21,7 @@ export class RateLimitGuard implements CanActivate {
     @Inject(REDIS) private readonly redis: RedisClient,
     @Inject(APP_ENV) private readonly env: Env,
     @Inject(LOGGER) private readonly logger: Logger,
+    private readonly reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -27,12 +30,19 @@ export class RateLimitGuard implements CanActivate {
     const identity = request.principal?.userId ?? request.ip ?? 'unknown'
     const route = `${request.method}:${request.route?.path ?? request.path}`
 
+    // A route may declare its own budget (see `@RateLimit`); everything else
+    // falls back to the environment's global one.
+    const override = this.reflector.getAllAndOverride<{ max: number; windowSeconds: number } | undefined>(
+      RATE_LIMIT_KEY,
+      [context.getHandler(), context.getClass()],
+    )
+
     try {
       const result = await consumeRateLimit(
         this.redis,
         `${route}:${identity}`,
-        this.env.RATE_LIMIT_MAX,
-        this.env.RATE_LIMIT_WINDOW_SECONDS,
+        override?.max ?? this.env.RATE_LIMIT_MAX,
+        override?.windowSeconds ?? this.env.RATE_LIMIT_WINDOW_SECONDS,
       )
 
       const response = http.getResponse()

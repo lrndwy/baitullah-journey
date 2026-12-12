@@ -134,12 +134,18 @@ jobs:
 
       # `--network host` so the container reaches the service containers on
       # localhost, exactly as a compose deployment reaches its dependencies.
+      # `DATABASE_SSL_MODE=disable` below is deliberate: the service container is
+      # a plain postgres:17-alpine with no certificates, so there is nothing to
+      # verify against. The default (`verify-full`) refuses to connect without a
+      # CA — the right default for a deployment, the wrong one for a throwaway
+      # CI database.
       - name: Run the API image in development mode
         run: |
           docker run -d --name api-dev --network host \
             -e NODE_ENV=development \
             -e PORT=3000 \
             -e DATABASE_URL=postgres://postgres:postgres@localhost:5432/app \
+            -e DATABASE_SSL_MODE=disable \
             -e REDIS_URL=redis://localhost:6379 \
             -e JWT_ACCESS_SECRET=ci-access-secret-not-for-production \
             -e JWT_REFRESH_SECRET=ci-refresh-secret-not-for-production \
@@ -174,6 +180,7 @@ jobs:
             -e NODE_ENV=production \
             -e PORT=3000 \
             -e DATABASE_URL=postgres://postgres:postgres@localhost:5432/app \
+            -e DATABASE_SSL_MODE=disable \
             -e REDIS_URL=redis://localhost:6379 \
             -e JWT_ACCESS_SECRET=ci-access-secret-not-for-production \
             -e JWT_REFRESH_SECRET=ci-refresh-secret-not-for-production \

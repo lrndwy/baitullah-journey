@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { Inter, Playfair_Display } from 'next/font/google'
+import { headers } from 'next/headers'
 import type { ReactNode } from 'react'
 import { BrandingProvider } from '@/components/branding-provider'
 import { Toaster } from '@/components/ui/sonner'
@@ -42,10 +43,17 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const branding = await loadBranding()
 
+  // `next-themes` writes an inline script that sets the theme class before the
+  // first paint. Under the nonce-based CSP in `src/middleware.ts` an inline
+  // script without a nonce does not run, which would leave the page stuck on
+  // the default theme; passing the request's nonce is what keeps it working.
+  const nonce = (await headers()).get('x-nonce') ?? undefined
+
   return (
     <html lang="id" suppressHydrationWarning className={cn('font-sans', inter.variable, playfair.variable)}>
       <body className="min-h-svh">
         <ThemeProvider
+          nonce={nonce}
           attribute="class"
           defaultTheme="system"
           enableSystem

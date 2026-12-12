@@ -1,7 +1,7 @@
 import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common'
 import { createLogger, getEnv, type DatabaseHandle } from '@app/core'
-import { DATABASE } from '../../platform/tokens'
-import { seedDemoCatalogue } from './seed-demo'
+import { DATABASE } from '../platform/tokens'
+import { seedDemoCatalogue } from './seed'
 
 const logger = createLogger('seed-demo')
 
@@ -14,7 +14,7 @@ const logger = createLogger('seed-demo')
  * paths share `seedDemoCatalogue`, so they cannot drift.
  */
 @Injectable()
-export class SeedDemoService implements OnApplicationBootstrap {
+export class DemoSeedService implements OnApplicationBootstrap {
   constructor(@Inject(DATABASE) private readonly database: DatabaseHandle) {}
 
   async onApplicationBootstrap(): Promise<void> {

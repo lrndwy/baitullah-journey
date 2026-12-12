@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decideSeed, type CatalogueState } from './seed-demo'
+import { decideSeed, type CatalogueState } from './seed'
 
 const state = (over: Partial<CatalogueState> = {}): CatalogueState => ({
   categories: 0,

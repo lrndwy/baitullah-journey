@@ -13,9 +13,11 @@ import {
   type User,
   type UserListResponse,
 } from '@app/contracts'
-import { AuditAction, RequirePermissions } from '../../platform/security/decorators'
+import { AuditAction, CurrentPrincipal, RequirePermissions } from '../../platform/security/decorators'
+import { assertPermission } from '../../platform/security/permissions'
 import { ZodValidationPipe } from '../../platform/validation/zod.pipe'
 import { UsersService } from './users.service'
+import type { AuthPrincipal } from '@app/core'
 
 @Controller('users')
 export class UsersController {
@@ -49,7 +51,14 @@ export class UsersController {
   @RequirePermissions('users.create')
   @AuditAction('users.create')
   @Post()
-  async create(@Body(new ZodValidationPipe(CreateUserSchema)) body: CreateUserInput): Promise<{ user: User }> {
+  async create(
+    @Body(new ZodValidationPipe(CreateUserSchema)) body: CreateUserInput,
+    @CurrentPrincipal() principal?: AuthPrincipal,
+  ): Promise<{ user: User }> {
+    // Creating an account is `users.create`; deciding which roles it holds is
+    // `rbac.assignment.write`. Without this an account that may add users could
+    // add an administrator — including a second copy of itself.
+    if (body.roleKeys.length > 0) assertPermission(principal, 'rbac.assignment.write')
     return { user: await this.users.create(body) }
   }
 
@@ -59,7 +68,11 @@ export class UsersController {
   async update(
     @Param(new ZodValidationPipe(UserIdParamSchema)) params: { id: string },
     @Body(new ZodValidationPipe(UpdateUserSchema)) body: UpdateUserInput,
+    @CurrentPrincipal() principal?: AuthPrincipal,
   ): Promise<{ user: User }> {
+    // Same split as create: changing a name or a status is `users.update`,
+    // changing which roles an account holds is not.
+    if (body.roleKeys !== undefined) assertPermission(principal, 'rbac.assignment.write')
     return { user: await this.users.update(params.id, body) }
   }
 

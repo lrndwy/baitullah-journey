@@ -1,6 +1,6 @@
-import type { Database } from '@app/core'
+import { isModuleEnabled, type Database } from '@app/core'
 import { count, isNotNull, sql } from 'drizzle-orm'
-import { articles, galleries, galleryImages, testimonials } from '../content/content.schema'
+import { articles, galleries, galleryImages, testimonials } from '../modules/content/content.schema'
 import {
   accommodations,
   categories,
@@ -10,7 +10,7 @@ import {
   packageAccommodations,
   packageFacilities,
   packages,
-} from './packages.schema'
+} from '../modules/packages/packages.schema'
 import {
   ACCOMMODATION_SEED,
   ARTICLE_SEED,
@@ -20,7 +20,7 @@ import {
   PACKAGE_SEED,
   SETTINGS_SEED,
   TESTIMONIAL_SEED,
-} from './seed-demo-data'
+} from './seed-data'
 
 /**
  * The demo catalogue, as a function rather than only a boot hook.
@@ -131,6 +131,25 @@ export async function seedDemoCatalogue(
   return { ...decision, counts }
 }
 
+/**
+ * The seeder lives outside every module (in `src/demo/`), because it writes the
+ * tables of three of them — packages, content and settings — and a module that
+ * seeded another module's data would break the rule that a module can be
+ * deleted on its own. Being at the composition root makes the coupling explicit
+ * instead of hidden.
+ *
+ * That is also why each block below asks whether its module is installed: with
+ * `MODULES_DISABLED=content` the tables do not exist, and a seed that assumed
+ * they did would fail the boot it was meant to help.
+ */
+function contentEnabled(): boolean {
+  return isModuleEnabled('content', false)
+}
+
+function settingsEnabled(): boolean {
+  return isModuleEnabled('settings', false)
+}
+
 function emptyCounts(): SeedResult['counts'] {
   return {
     categories: 0,
@@ -151,13 +170,14 @@ function emptyCounts(): SeedResult['counts'] {
  * fresh database, and so the sequences do not drift across reseeds.
  */
 export async function wipeDemoTables(db: Database): Promise<void> {
-  await db.execute(sql`
+  const contentTables = contentEnabled()
+    ? `content.gallery_images, content.galleries, content.articles, content.testimonials,`
+    : ''
+
+  await db.execute(sql.raw(`
     truncate table
       inquiries.inquiries,
-      content.gallery_images,
-      content.galleries,
-      content.articles,
-      content.testimonials,
+      ${contentTables}
       packages.itineraries,
       packages.departures,
       packages.package_facilities,
@@ -167,7 +187,7 @@ export async function wipeDemoTables(db: Database): Promise<void> {
       packages.facilities,
       packages.categories
     restart identity cascade
-  `)
+  `))
 }
 
 /**
@@ -267,19 +287,21 @@ async function insertCatalogue(db: Database): Promise<SeedResult['counts']> {
       }
     }
 
-    await tx.insert(articles).values(
-      ARTICLE_SEED.map((article) => ({
-        title: article.title,
-        slug: article.slug,
-        excerpt: article.excerpt,
-        content: article.content,
-        thumbnailUrl: article.thumbnailUrl,
-        status: 'published',
-        publishedAt: new Date(),
-      })),
-    )
+    if (contentEnabled()) {
+      await tx.insert(articles).values(
+        ARTICLE_SEED.map((article) => ({
+          title: article.title,
+          slug: article.slug,
+          excerpt: article.excerpt,
+          content: article.content,
+          thumbnailUrl: article.thumbnailUrl,
+          status: 'published',
+          publishedAt: new Date(),
+        })),
+      )
+    }
 
-    for (const gallery of GALLERY_SEED) {
+    for (const gallery of contentEnabled() ? GALLERY_SEED : []) {
       const [row] = await tx
         .insert(galleries)
         .values({
@@ -301,21 +323,24 @@ async function insertCatalogue(db: Database): Promise<SeedResult['counts']> {
       )
     }
 
-    await tx.insert(testimonials).values(
-      TESTIMONIAL_SEED.map((item) => ({
-        customerName: item.customerName,
-        content: item.content,
-        rating: item.rating,
-        photoUrl: item.photoUrl,
-        isPublished: true,
-      })),
-    )
+    if (contentEnabled()) {
+      await tx.insert(testimonials).values(
+        TESTIMONIAL_SEED.map((item) => ({
+          customerName: item.customerName,
+          content: item.content,
+          rating: item.rating,
+          photoUrl: item.photoUrl,
+          isPublished: true,
+        })),
+      )
+    }
 
     // Settings are a single row that an administrator edits in the panel, so
     // they are upserted rather than inserted: a reseed must not fail on the
     // primary key, and must not overwrite values the site owner already set
     // unless the row was removed by the truncate above.
-    await tx.execute(sql`
+    if (settingsEnabled()) {
+      await tx.execute(sql`
       insert into settings.app_settings (
         id, site_name, tagline, whatsapp, phone, email, address, license, about_html, updated_at
       ) values (
@@ -340,7 +365,8 @@ async function insertCatalogue(db: Database): Promise<SeedResult['counts']> {
         license = excluded.license,
         about_html = excluded.about_html,
         updated_at = now()
-    `)
+      `)
+    }
 
     return {
       categories: CATEGORY_SEED.length,
@@ -349,10 +375,14 @@ async function insertCatalogue(db: Database): Promise<SeedResult['counts']> {
       packages: PACKAGE_SEED.length,
       departures: departuresInserted,
       itineraries: itinerariesInserted,
-      articles: ARTICLE_SEED.length,
-      galleries: GALLERY_SEED.length,
-      galleryImages: GALLERY_SEED.reduce((sum, gallery) => sum + gallery.images.length, 0),
-      testimonials: TESTIMONIAL_SEED.length,
+      // Zero rather than the seed's length when the module is not installed:
+      // the report says what was written, not what was available.
+      articles: contentEnabled() ? ARTICLE_SEED.length : 0,
+      galleries: contentEnabled() ? GALLERY_SEED.length : 0,
+      galleryImages: contentEnabled()
+        ? GALLERY_SEED.reduce((sum, gallery) => sum + gallery.images.length, 0)
+        : 0,
+      testimonials: contentEnabled() ? TESTIMONIAL_SEED.length : 0,
     }
   })
 }

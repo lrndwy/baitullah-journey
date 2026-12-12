@@ -9,7 +9,6 @@ import {
 } from './packages.controller'
 import { PackagesService } from './packages.service'
 import { PublicPackagesController } from './public-packages.controller'
-import { SeedDemoService } from './seed-demo.service'
 
 @Module({
   controllers: [
@@ -21,7 +20,7 @@ import { SeedDemoService } from './seed-demo.service'
     PackagesController,
     PublicPackagesController,
   ],
-  providers: [PackagesService, SeedDemoService],
+  providers: [PackagesService],
   exports: [PackagesService],
 })
 export class PackagesModule {}

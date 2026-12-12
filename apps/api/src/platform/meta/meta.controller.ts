@@ -18,7 +18,11 @@ export class MetaController {
     @Inject(APP_ENV) private readonly env: Env,
   ) {}
 
-  @Public()
+  /**
+   * Not public: it lists which modules a deployment runs and at what version,
+   * which is a free inventory for anyone probing the stack. The admin dashboard
+   * is the only caller and it is already authenticated.
+   */
   @Get('modules')
   modules(): {
     modules: { name: string; title: string; description?: string; version?: string; core: boolean }[]

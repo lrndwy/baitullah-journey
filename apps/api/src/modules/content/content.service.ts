@@ -262,8 +262,16 @@ export class ContentService {
     return toArticle(row)
   }
 
-  async articleThumbnailFileUrl(articleId: string): Promise<string> {
+  /**
+   * `publishedOnly` is set by the public route. An unpublished article's
+   * thumbnail is not public just because the id leaked in a link — the same rule
+   * the catalogue already applies to a draft package.
+   */
+  async articleThumbnailFileUrl(articleId: string, publishedOnly = false): Promise<string> {
     const row = await this.requireArticleRow(articleId)
+    if (publishedOnly && row.status !== 'published') {
+      throw new NotFoundError('Article not found')
+    }
     if (!row.thumbnailUrl || !isStoredArticleThumbnail(row.thumbnailUrl)) {
       throw new NotFoundError('That article has no uploaded thumbnail')
     }
@@ -473,12 +481,28 @@ export class ContentService {
   }
 
   /** Resolves a gallery image to a fresh download URL for the redirect endpoint. */
-  async galleryImageFileUrl(galleryId: string, imageId: string): Promise<string> {
+  async galleryImageFileUrl(
+    galleryId: string,
+    imageId: string,
+    publishedOnly = false,
+  ): Promise<string> {
     const row = await this.requireGalleryImageRow(galleryId, imageId)
+    if (publishedOnly && !(await this.isGalleryPublished(galleryId))) {
+      throw new NotFoundError('Gallery not found')
+    }
     if (!isStoredGalleryKey(row.imageUrl)) {
       throw new NotFoundError('That gallery image is not a stored upload')
     }
     return this.images.presign(row.imageUrl)
+  }
+
+  private async isGalleryPublished(galleryId: string): Promise<boolean> {
+    const [row] = await this.database.db
+      .select({ isPublished: galleries.isPublished })
+      .from(galleries)
+      .where(eq(galleries.id, galleryId))
+      .limit(1)
+    return row?.isPublished === true
   }
 
   // ── Testimonials ──────────────────────────────────────────────────────────
@@ -633,8 +657,11 @@ export class ContentService {
     return toTestimonial(row)
   }
 
-  async testimonialPhotoFileUrl(testimonialId: string): Promise<string> {
+  async testimonialPhotoFileUrl(testimonialId: string, publishedOnly = false): Promise<string> {
     const row = await this.requireTestimonialRow(testimonialId)
+    if (publishedOnly && !row.isPublished) {
+      throw new NotFoundError('Testimonial not found')
+    }
     if (!row.photoUrl || !isStoredTestimonialPhoto(row.photoUrl)) {
       throw new NotFoundError('That testimonial has no uploaded photo')
     }

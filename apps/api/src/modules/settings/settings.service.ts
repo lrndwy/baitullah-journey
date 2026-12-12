@@ -9,6 +9,7 @@ import type {
   UpdateSettingsInput,
 } from '@app/contracts'
 import { DATABASE, EVENT_BUS } from '../../platform/tokens'
+import { sanitizeAboutHtml } from '../../platform/security/html'
 import { ImageUploadService } from '../../platform/storage/image-upload.service'
 import { SETTINGS_ROW_ID, appSettings } from './settings.schema'
 import { DEFAULT_SITE_NAME, assetPath, assetPrefix } from './settings.manifest'
@@ -44,7 +45,10 @@ export class SettingsService {
       ...(input.email === undefined ? {} : { email: input.email }),
       ...(input.address === undefined ? {} : { address: input.address }),
       ...(input.license === undefined ? {} : { license: input.license }),
-      ...(input.aboutHtml === undefined ? {} : { aboutHtml: input.aboutHtml }),
+      // Sanitised here rather than at render time: this is the only field the
+      // public site renders as HTML, and a stored payload would be rediscovered
+      // by every other reader (export, backup, a future API client).
+      ...(input.aboutHtml === undefined ? {} : { aboutHtml: sanitizeAboutHtml(input.aboutHtml) }),
     }
 
     const [row] = await this.database.db

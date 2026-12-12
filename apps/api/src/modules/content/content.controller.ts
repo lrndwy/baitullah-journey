@@ -113,7 +113,7 @@ export class ContentController {
     @Param(new ZodValidationPipe(ContentIdParamSchema)) params: { id: string },
     @Res() response: Response,
   ): Promise<void> {
-    const url = await this.content.articleThumbnailFileUrl(params.id)
+    const url = await this.content.articleThumbnailFileUrl(params.id, true)
     response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
     response.redirect(302, url)
   }
@@ -215,7 +215,7 @@ export class ContentController {
     @Param(new ZodValidationPipe(GalleryImageParamsSchema)) params: { id: string; imageId: string },
     @Res() response: Response,
   ): Promise<void> {
-    const url = await this.content.galleryImageFileUrl(params.id, params.imageId)
+    const url = await this.content.galleryImageFileUrl(params.id, params.imageId, true)
     response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
     response.redirect(302, url)
   }
@@ -325,7 +325,7 @@ export class ContentController {
     @Param(new ZodValidationPipe(ContentIdParamSchema)) params: { id: string },
     @Res() response: Response,
   ): Promise<void> {
-    const url = await this.content.testimonialPhotoFileUrl(params.id)
+    const url = await this.content.testimonialPhotoFileUrl(params.id, true)
     response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
     response.redirect(302, url)
   }

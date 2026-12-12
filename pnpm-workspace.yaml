@@ -13,3 +13,13 @@ allowBuilds:
   '@tailwindcss/oxide': true
   sharp: true
   unrs-resolver: true
+
+# Pinned above the advisory floor for packages we do not import directly but do
+# ship: Express pulls body-parser and qs, Nest pulls multer, and the backup
+# module extracts archives with tar. Each entry here closes a CVE that would
+# otherwise sit inside the published image.
+overrides:
+  body-parser: ^2.4.0
+  qs: ^6.17.2
+  multer: ^2.5.0
+  tar: ^8.0.5
