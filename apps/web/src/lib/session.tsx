@@ -9,6 +9,7 @@ import type {
   TokenResponse,
 } from '@app/contracts'
 import { apiFetch, clearSession, refreshSession, tokenStore } from './api'
+import { clearAdminPath } from './admin-path'
 interface SessionState {
   user: SessionUser | null
   status: 'loading' | 'authenticated' | 'anonymous'
@@ -121,6 +122,9 @@ export function SessionProvider({ children }: { children: ReactNode }): ReactNod
   const signOut = useCallback(async () => {
     await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined)
     clearSession()
+    // A dead session must not leave a live secret path behind: the next
+    // sign-in generates a fresh one.
+    clearAdminPath()
     setState({ user: null, status: 'anonymous' })
   }, [])
 

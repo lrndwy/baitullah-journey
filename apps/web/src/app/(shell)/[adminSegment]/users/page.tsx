@@ -27,6 +27,7 @@ import type {
 import { DataPagination } from '@/components/admin/data-pagination'
 import { IconAction, Tip } from '@/components/admin/icon-action'
 import { PageHeader } from '@/components/admin/page-header'
+import { withAdminBase } from '@/lib/admin-path'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -249,7 +250,7 @@ export default function UsersPage() {
                   </TableCell>
                 )}
                 <TableCell className="font-medium">
-                  <Link href={`/admin/users/${user.id}`} className="hover:underline">
+                  <Link href={withAdminBase(`/admin/users/${user.id}`)} className="hover:underline">
                     {user.email}
                   </Link>
                 </TableCell>
@@ -277,7 +278,7 @@ export default function UsersPage() {
                   <IconAction
                     label="Lihat detail"
                     icon={<EyeIcon />}
-                    href={`/admin/users/${user.id}`}
+                    href={withAdminBase(`/admin/users/${user.id}`)}
                   />
                   {!user.deletedAt && can('users.update') && (
                     <IconAction

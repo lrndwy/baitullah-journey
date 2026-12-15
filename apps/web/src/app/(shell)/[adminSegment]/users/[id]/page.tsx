@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import type { AuditLog, AuditLogListResponse, Role, RoleListResponse, User } from '@app/contracts'
 import { useBreadcrumbLabel } from '@/components/admin/breadcrumb-context'
 import { PageHeader } from '@/components/admin/page-header'
+import { withAdminBase } from '@/lib/admin-path'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -83,7 +84,7 @@ export default function UserDetailPage() {
     <>
       <PageHeader title={user.name ?? user.email} description="Profile, access and recent activity.">
         <Button asChild variant="outline">
-          <Link href="/admin/users">
+          <Link href={withAdminBase('/admin/users')}>
             <ArrowLeftIcon data-icon="inline-start" />
             All users
           </Link>

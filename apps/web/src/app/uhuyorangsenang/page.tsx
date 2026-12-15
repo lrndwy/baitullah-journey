@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Loader2Icon, MailCheckIcon, ShieldCheckIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -17,6 +17,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ApiError } from '@/lib/api'
+import { ensureAdminPath } from '@/lib/admin-path'
 import { useBranding } from '@/components/branding-provider'
 import { useSession } from '@/lib/session'
 
@@ -28,7 +29,7 @@ function errorMessage(cause: unknown, fallback: string): string {
 
 export default function LoginPage() {
   const router = useRouter()
-  const { signIn, verifyLogin } = useSession()
+  const { signIn, verifyLogin, status } = useSession()
   const branding = useBranding()
   const [step, setStep] = useState<Step>('password')
   const [email, setEmail] = useState('admin@baitullahjourney.id')
@@ -36,6 +37,13 @@ export default function LoginPage() {
   const [code, setCode] = useState('')
   const [devCode, setDevCode] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  // The gate doubles as the re-entry point: a visitor who is already signed in
+  // is sent straight into the workspace, an anonymous one stays on the form —
+  // "stuck" is the point.
+  useEffect(() => {
+    if (status === 'authenticated') router.replace(ensureAdminPath())
+  }, [router, status])
 
   // Step one runs twice: once to send the first code, once on "resend".
   // Returns false when verification is disabled and we are already signed in.
@@ -58,7 +66,7 @@ export default function LoginPage() {
     try {
       if (!(await requestCode('Kode verifikasi sudah dikirim ke email Anda.'))) {
         // Verification is off: the session is already live, skip the code step.
-        router.replace('/admin')
+        router.replace(ensureAdminPath())
         return
       }
       setCode('')
@@ -75,7 +83,7 @@ export default function LoginPage() {
     setBusy(true)
     try {
       await verifyLogin(email, code)
-      router.replace('/admin')
+      router.replace(ensureAdminPath())
     } catch (cause) {
       toast.error(errorMessage(cause, 'Kode salah atau sudah kedaluwarsa.'))
     } finally {

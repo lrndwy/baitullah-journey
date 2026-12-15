@@ -1,8 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
-import { useEffect, type ReactNode } from 'react'
+import { usePathname } from 'next/navigation'
+import { type ReactNode } from 'react'
 import { HomeIcon } from 'lucide-react'
 import { AppSidebar } from '@/components/admin/app-sidebar'
 import { BreadcrumbProvider, useBreadcrumbContext } from '@/components/admin/breadcrumb-context'
@@ -24,7 +24,9 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { breadcrumbs } from '@/lib/breadcrumbs'
+import { getAdminPath, isValidAdminSegment } from '@/lib/admin-path'
 import { useSession } from '@/lib/session'
+import { NotFoundFallback } from '@/components/admin/not-found-fallback'
 
 export default function ShellLayout({ children }: { children: ReactNode }) {
   return (
@@ -35,28 +37,27 @@ export default function ShellLayout({ children }: { children: ReactNode }) {
 }
 
 function AppShell({ children }: { children: ReactNode }) {
-  const router = useRouter()
   const pathname = usePathname()
   const { status, navigation } = useSession()
   const override = useBreadcrumbContext()
 
-  useEffect(() => {
-    if (status === 'anonymous') router.replace('/uhuyorangsenang')
-  }, [router, status])
+  // Anything the current visitor may not see renders the site's ordinary 404 —
+  // an anonymous probe of `/admin`, a wrong or expired secret path, a session
+  // that has ended. Redirecting to the sign-in page would disclose where the
+  // gate lives, so nothing here ever reveals it.
+  const [first] = pathname.split('/').filter(Boolean)
+  const pathAllowed =
+    first === 'profile' ||
+    (first !== undefined && isValidAdminSegment(first) && getAdminPath() === `/${first}`)
+  if (status !== 'authenticated' || !pathAllowed) {
+    return <NotFoundFallback />
+  }
 
   const crumbs = breadcrumbs(pathname, navigation)
   // A detail page names itself once its record loads.
   if (override?.label && crumbs.length > 0) {
     const last = crumbs[crumbs.length - 1]
     if (last) crumbs[crumbs.length - 1] = { ...last, label: override.label }
-  }
-
-  if (status !== 'authenticated') {
-    return (
-      <div className="flex min-h-svh items-center justify-center text-sm text-muted-foreground">
-        Loading your workspace…
-      </div>
-    )
   }
 
   return (

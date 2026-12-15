@@ -1,4 +1,5 @@
 import type { NavigationItem } from '@app/contracts'
+import { isValidAdminSegment, withAdminBase } from './admin-path'
 
 export interface Crumb {
   label: string
@@ -45,18 +46,18 @@ export function breadcrumbs(
   const segments = pathname.split('/').filter(Boolean)
   const crumbs: Crumb[] = []
 
-  // `/admin/*` crumbs start at Overview; a page outside that prefix (the
-  // self-service `/profile`) simply starts with itself.
+  // Admin crumbs start at Overview, under the live secret segment; the
+  // self-service `/profile` simply starts with itself.
   let accumulated = ''
   for (const [index, segment] of segments.entries()) {
     accumulated += `/${segment}`
-    if (segment === 'admin') {
-      crumbs.push({ label: 'Overview', href: '/admin' })
+    if (index === 0 && isValidAdminSegment(segment)) {
+      crumbs.push({ label: 'Overview', href: withAdminBase('/admin') })
       continue
     }
 
     const isLast = index === segments.length - 1
-    const fromNavigation = navigation.find((item) => item.path === accumulated)?.label
+    const fromNavigation = navigation.find((item) => withAdminBase(item.path) === accumulated)?.label
     const label =
       detailLabels[segment] ?? fromNavigation ?? FIXED_LABELS[segment] ?? humanize(segment)
 

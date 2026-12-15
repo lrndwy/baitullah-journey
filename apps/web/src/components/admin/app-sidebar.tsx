@@ -49,6 +49,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 import { useBranding } from '@/components/branding-provider'
+import { withAdminBase } from '@/lib/admin-path'
 import { useSession } from '@/lib/session'
 import type { NavigationItem } from '@app/contracts'
 
@@ -175,8 +176,8 @@ export function AppSidebar() {
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={pathname === '/admin'}>
-                  <Link href="/admin" onClick={closeOnNavigate}>
+                <SidebarMenuButton asChild isActive={pathname === withAdminBase('/admin')}>
+                  <Link href={withAdminBase('/admin')} onClick={closeOnNavigate}>
                     <LayoutDashboardIcon />
                     <span>Overview</span>
                   </Link>
@@ -193,10 +194,13 @@ export function AppSidebar() {
               <SidebarMenu>
                 {group.items.map((item) => {
                   const Icon = resolveIcon(item)
+                  // `item.path` is the canonical `/admin/...` form from the API;
+                  // hrefs carry the live secret segment instead.
+                  const href = withAdminBase(item.path)
                   return (
                     <SidebarMenuItem key={item.path}>
-                      <SidebarMenuButton asChild isActive={isActivePath(pathname, item.path)}>
-                        <Link href={item.path} onClick={closeOnNavigate}>
+                      <SidebarMenuButton asChild isActive={isActivePath(pathname, href)}>
+                        <Link href={href} onClick={closeOnNavigate}>
                           <Icon />
                           <span>{item.label}</span>
                         </Link>
@@ -216,10 +220,11 @@ export function AppSidebar() {
               <SidebarMenu>
                 {ungrouped.map((item) => {
                   const Icon = resolveIcon(item)
+                  const href = withAdminBase(item.path)
                   return (
                     <SidebarMenuItem key={item.path}>
-                      <SidebarMenuButton asChild isActive={isActivePath(pathname, item.path)}>
-                        <Link href={item.path} onClick={closeOnNavigate}>
+                      <SidebarMenuButton asChild isActive={isActivePath(pathname, href)}>
+                        <Link href={href} onClick={closeOnNavigate}>
                           <Icon />
                           <span>{item.label}</span>
                         </Link>
