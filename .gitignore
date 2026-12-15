@@ -28,3 +28,6 @@ pnpm-debug.log*
 
 # TLS lab certificates and keys — generated per deployment, never committed.
 docker/postgres/certs/
+
+# Praktikum artefak — dump, arsip terenkripsi, checksum. Jangan pernah masuk git.
+.backups/

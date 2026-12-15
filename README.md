@@ -62,6 +62,7 @@ pnpm dev                      # turbo: watches core, contracts, api and web
 | Password policy        | `packages/contracts/src/password.ts` — strength, lockout, rotation (`docs/PASSWORD-POLICY.md`) |
 | Encrypted DB connection | `packages/core/src/db/tls.ts` + `docker/postgres/pg_hba.tls.conf` (`docs/DATABASE-TLS.md`) |
 | Audit log              | Recorder in `platform/audit`, viewer in `modules/audit`, DBMS statement logging (`docs/DATABASE-AUDIT.md`) |
+| Backup & recovery      | `pg_dump`/`pg_restore` lab, AES-256-GCM archive sealing, retention and offsite copies (`docs/BACKUP-RECOVERY.md`) |
 | High-traffic readiness | Stateless API, pooled Postgres, Redis rate limiting, keyset pagination |
 | Heavy CRUD             | `modules/users` — the reference implementation                         |
 | User profiles          | `modules/profile` — self-service, with photo upload                    |
@@ -82,6 +83,7 @@ pnpm dev                      # turbo: watches core, contracts, api and web
 | [`docs/DATABASE-TLS.md`](docs/DATABASE-TLS.md) | encrypting the Postgres connection: certificates, `pg_hba.conf`, client verification, rotation |
 | [`docs/DATABASE-AUDIT.md`](docs/DATABASE-AUDIT.md) | audit trail and database logging: statement/connection logging, log format, suspicious-statement detection, the application trail |
 | [`docs/STORAGE-AND-BACKUP.md`](docs/STORAGE-AND-BACKUP.md) | S3-compatible storage, presigned transfers, backup semantics |
+| [`docs/BACKUP-RECOVERY.md`](docs/BACKUP-RECOVERY.md) | database-level backup and recovery: `pg_dump` formats, differential dumps, restoring what was verified, sealing archives, retention |
 | [`docs/BRANDING.md`](docs/BRANDING.md) | the upload handshake, avatars, site branding, uploading a backup |
 | [`docs/DEPLOY-DOKPLOY.md`](docs/DEPLOY-DOKPLOY.md) | deploying the published images: registry credentials, per-service environment, domains, first sign-in |
 
@@ -354,6 +356,7 @@ Sessions are revoked immediately when a user is deleted.
 | `pnpm db:migrate`                    | Apply core and module migrations (the API also does this on boot) |
 | `pnpm docker:dev` / `pnpm docker:prod` | Compose shortcuts                         |
 | `node scripts/smoke-restore.mjs`     | Proves replace/merge restore against a running stack |
+| `node scripts/db-backup-lab.mjs`     | Backup, restore and secure-archive lab (MODUL IX); exits 0 only when all 25 expectations hold |
 | `node scripts/smoke-security.mjs`    | Proves auth, headers and the production dev-login refusal against a running API |
 
 ---
